@@ -25,7 +25,7 @@ No account. No API key. Nothing to pay.
 | Mac with an Intel chip | [Landit-mac-x64.zip](https://github.com/hasan-me127/landit/releases/latest/download/Landit-mac-x64.zip) |
 | Linux | [Landit-linux-x86_64.AppImage](https://github.com/hasan-me127/landit/releases/latest/download/Landit-linux-x86_64.AppImage) |
 
-Not sure which Mac you have? Open the Apple menu and press "About This Mac". "Chip: Apple M1" (or M2, M3, M4) means an Apple chip. "Processor: Intel" means Intel.
+The Mac files need macOS 13 or newer. Not sure which Mac you have? Open the Apple menu and press "About This Mac". "Chip: Apple M1" (or M2, M3, M4) means an Apple chip. "Processor: Intel" means Intel.
 
 ## Open it the first time
 
