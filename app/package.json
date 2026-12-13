@@ -1,0 +1,34 @@
+{
+  "name": "landit",
+  "productName": "Landit",
+  "version": "1.0.0",
+  "description": "Landit: a job search helper with a character that stays with you until you land the job",
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k -n vite,app \"vite\" \"wait-on tcp:5173 && electron . --dev --no-sandbox\"",
+    "start": "vite build && electron . --no-sandbox",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build && electron-builder",
+    "build:win": "vite build && electron-builder --win",
+    "build:mac": "vite build && electron-builder --mac",
+    "build:linux": "vite build && electron-builder --linux",
+    "release": "bash scripts/release.sh"
+  },
+  "devDependencies": {
+    "@fontsource/lato": "^5.3.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "wait-on": "^9.5.1"
+  },
+  "desktopName": "landit.desktop",
+  "author": "hasan-me127",
+  "license": "MIT"
+}

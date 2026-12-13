@@ -1,0 +1,41 @@
+/* First run: progress on top, the helper asking in the middle, one button at the bottom. */
+
+.ob {
+  --edge: max(32px, calc((100% - 940px) / 2));
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+}
+
+.ob-top { display: flex; align-items: center; gap: 16px; padding: 20px var(--edge); }
+.ob-brand { display: flex; align-items: center; gap: 10px; margin-right: 12px; font-size: 18px; font-weight: 900; letter-spacing: -0.01em; white-space: nowrap; }
+.ob-back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--text-2);
+}
+.ob-back:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.ob-back:disabled { visibility: hidden; }
+.ob-progress { flex: 1; height: 12px; border-radius: 6px; background: var(--hover); overflow: hidden; }
+.ob-progress div { height: 100%; border-radius: 6px; background: var(--blue); transition: width 0.3s ease; }
+
+.ob-main {
+  display: grid;
+  grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  min-height: 0;
+  padding: 8px var(--edge) 24px;
+}
+.ob-ask { display: flex; flex-direction: column; gap: 16px; max-width: 552px; }
+.ob-say { font-size: 30px; }
+.ob-lead { font-size: 17px; }
+
+.ob-bar { display: flex; justify-content: flex-end; gap: 10px; padding: 16px var(--edge); border-top: 1px solid var(--line); }
+.ob-bar .btn { min-width: 150px; height: 48px; }

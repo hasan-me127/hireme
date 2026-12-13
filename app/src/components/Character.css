@@ -1,0 +1,80 @@
+.stage {
+  background: var(--stage-wall);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.buddy { display: block; width: 100%; height: auto; }
+.buddy-floor { fill: var(--stage-floor); }
+
+/* Props show only in the mood that needs them. */
+.buddy [data-prop] { opacity: 0; transition: opacity 0.22s ease; }
+.buddy[data-mood='looking'] [data-prop='lens'],
+.buddy[data-mood='running'] [data-prop='dashes'],
+.buddy[data-mood='thinking'] [data-prop='dots'],
+.buddy[data-mood='typing'] [data-prop='seat'],
+.buddy[data-mood='typing'] [data-prop='desk'],
+.buddy[data-mood='tired'] [data-prop='sweat'],
+.buddy[data-mood='happy'] [data-prop='sparks'],
+.buddy[data-mood='celebrating'] [data-prop='confetti'] { opacity: 1; }
+
+.buddy [data-prop='dashes'] path {
+  fill: none;
+  stroke: #9cc7ff;
+  stroke-opacity: 0.55;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.buddy[data-mood='running'] [data-prop='dashes'] path { animation: buddy-dash 0.5s linear infinite; }
+.buddy [data-prop='dashes'] path:nth-child(2) { animation-duration: 0.38s; animation-delay: -0.2s; }
+.buddy [data-prop='dashes'] path:nth-child(3) { animation-duration: 0.62s; animation-delay: -0.4s; }
+.buddy [data-prop='dashes'] path:nth-child(4) { animation-duration: 0.44s; animation-delay: -0.1s; }
+@keyframes buddy-dash {
+  from { transform: translateX(290px); }
+  to { transform: translateX(-50px); }
+}
+
+.buddy [data-prop='sweat'] path { fill: #cfe4ff; }
+.buddy[data-mood='tired'] [data-prop='sweat'] path { animation: buddy-drop 1.5s ease-in infinite; }
+.buddy [data-prop='sweat'] path:nth-child(2) { animation-delay: 0.5s; }
+.buddy [data-prop='sweat'] path:nth-child(3) { animation-delay: 1s; }
+@keyframes buddy-drop {
+  0% { transform: translate(0, 0); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(-12px, 34px); opacity: 0; }
+}
+
+.buddy [data-prop='dots'] circle { fill: #ffffff; transform-box: fill-box; transform-origin: center; }
+.buddy[data-mood='thinking'] [data-prop='dots'] circle { animation: buddy-dot 1.8s ease-in-out infinite; }
+.buddy [data-prop='dots'] circle:nth-child(2) { animation-delay: 0.25s; }
+.buddy [data-prop='dots'] circle:nth-child(3) { animation-delay: 0.5s; }
+@keyframes buddy-dot {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+.buddy [data-prop='sparks'] path {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.buddy[data-mood='happy'] [data-prop='sparks'] path { animation: buddy-spark 0.84s ease-in-out infinite; }
+@keyframes buddy-spark {
+  0%, 100% { opacity: 0; transform: scale(0.4); }
+  45% { opacity: 1; transform: scale(1); }
+}
+
+.buddy [data-prop='confetti'] rect { transform-box: fill-box; transform-origin: center; }
+.buddy[data-mood='celebrating'] [data-prop='confetti'] rect { animation: buddy-fall 1.6s linear infinite; }
+@keyframes buddy-fall {
+  from { transform: translateY(-10px) rotate(0deg); }
+  to { transform: translateY(330px) rotate(340deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buddy [data-prop] *, .buddy [data-prop] { animation: none !important; }
+}

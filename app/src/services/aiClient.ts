@@ -1,0 +1,431 @@
+// Types and AI prompts. The prompts speak to the user as "you".
+
+const STATUS_OPTIONS = ['Student', 'Employed (looking for change)', 'Unemployed', 'Freelancer', 'Fresh graduate'];
+
+export interface Profile {
+  name: string;
+  headline: string;
+  summary: string;
+  current_role: string;
+  target_role: string;
+  skills: string[];
+  experience_years: number;
+  education: string;
+  work_preference: string;
+  location_preference: string[];
+  readiness_score: number;
+  strengths: string[];
+  gaps: string[];
+  job_ready: boolean;
+  biggest_challenge: string;
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  remote: boolean;
+  salary: string;
+  url: string;
+  description: string;
+  tags: string[];
+  source: string;
+  posted: string;
+  deadline: string;
+  fit?: number;
+  why?: string;
+}
+
+export interface Letter {
+  jobId: string;
+  title: string;
+  company: string;
+  url: string;
+  text: string;
+  file: string;
+  at: string;
+}
+
+export interface Period { focus: string; tasks: string[]; resources: string[] }
+
+export interface Roadmap {
+  summary: string;
+  gap_analysis: string[];
+  week_1_2?: Period;
+  week_3_4?: Period;
+  month_2?: Period;
+  month_3?: Period;
+  portfolio_projects: string[];
+  quick_wins: string[];
+  timeline_to_ready: string;
+  motivational_message: string;
+}
+
+/** What was read from the user's own LinkedIn pages, copied from their browser or read after a sign-in inside the app. */
+export interface LinkedIn {
+  readAt: string;
+  name: string;
+  location: string;
+  status: string;
+  currentRole: string;
+  experienceYears: number | null;
+  headline: string;
+  about: string;
+  skills: string[];
+  experience: string[];
+  education: string;
+  profileViews: number | null;
+  searchAppearances: number | null;
+  missing: string[];
+  applications: { title: string; company: string; when: string; status: string }[];
+  tips: string[];
+}
+
+export interface LinkedInPages { profile: string[]; applied: string[]; archived: string[] }
+export type LinkedInRead = { ok: true; pages: LinkedInPages } | { ok: false; reason: 'closed' | 'blocked' | 'busy' };
+
+export interface Session {
+  profile: Profile | null;
+  linkedin: LinkedIn | null;
+  jobs: Job[];
+  letters: Letter[];
+  roadmap: Roadmap | null;
+  done: string[];
+  status: 'searching' | 'hired';
+  lastSearchAt: string | null;
+}
+
+type Reply<T> = ({ ok: true } & T) | { ok: false; message: string };
+
+declare global {
+  interface Window {
+    api: {
+      load(): Promise<{ aiReady: boolean; ownKey: boolean; autoSearch: boolean; session: Partial<Session> | null }>;
+      saveSession(session: Session): Promise<boolean>;
+      resetSession(): Promise<boolean>;
+      setSettings(patch: { autoSearch?: boolean }): Promise<boolean>;
+      connect(key: string): Promise<Reply<object>>;
+      chat(request: { system: string; user: string; temperature: number }): Promise<Reply<{ text: string }>>;
+      searchBoards(role: string, where: string): Promise<{ ok: boolean; jobs: Job[] }>;
+      saveLetter(letter: { title: string; company: string; url: string; text: string }): Promise<string>;
+      openUrl(url: string): Promise<void>;
+      openLetters(): Promise<string>;
+      linkedinOpenInBrowser(page: 'profile' | 'applied'): Promise<boolean>;
+      linkedinCopied(anyway?: boolean): Promise<{ lines: string[] } | { unsure: true } | null>;
+      linkedinStopCopy(): Promise<boolean>;
+      linkedinRead(): Promise<LinkedInRead>;
+      linkedinCancel(): Promise<boolean>;
+      linkedinSignedIn(): Promise<boolean>;
+      linkedinSignOut(): Promise<boolean>;
+      onLinkedinProgress(listener: (step: string) => void): () => void;
+    };
+  }
+}
+
+async function ask(system: string, user: string, temperature: number): Promise<string> {
+  const reply = await window.api.chat({ system, user, temperature });
+  if (!reply.ok) throw new Error(reply.message);
+  return reply.text;
+}
+
+function parseJson<T>(text: string): T {
+  const start = text.search(/[[{]/);
+  const end = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+  if (start < 0 || end <= start) throw new Error('no json');
+  return JSON.parse(text.slice(start, end + 1)) as T;
+}
+
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
+
+/** A few plain lines about the LinkedIn read, added to other prompts so the advice fits this person. */
+function linkedInNotes(linkedin: LinkedIn | null): string {
+  if (!linkedin) return '';
+  const applied = linkedin.applications.map((a) => `${a.title} at ${a.company} (${a.status})`).join('; ');
+  return `
+SEEN ON THEIR LINKEDIN (read from their own account):
+Headline: ${linkedin.headline || 'none'}
+About: ${linkedin.about || 'empty'}
+Skills listed: ${linkedin.skills.join(', ') || 'none'}
+Experience listed: ${linkedin.experience.join('; ') || 'none'}
+Profile views in the last 7 days: ${linkedin.profileViews ?? 'unknown'}
+Search appearances: ${linkedin.searchAppearances ?? 'unknown'}
+Missing on the profile: ${linkedin.missing.join(', ') || 'nothing noted'}
+Jobs already applied to: ${applied || 'none found'}
+`;
+}
+
+export async function readLinkedIn(pages: LinkedInPages): Promise<LinkedIn> {
+  const text = await ask(
+    'You read page text from LinkedIn and return only valid JSON.',
+    `This is the text of a person's own LinkedIn pages, one line per row, in page order.
+Button and menu labels are mixed in. Use only what is written here. Do not guess or invent anything.
+
+PROFILE PAGE:
+${pages.profile.join('\n').slice(0, 6000)}
+
+JOBS THEY APPLIED TO:
+${pages.applied.join('\n').slice(0, 3000)}
+
+ARCHIVED JOBS (closed, or not selected):
+${pages.archived.join('\n').slice(0, 2000)}
+
+Return this JSON only:
+{
+  "name": "their full name, or empty",
+  "location": "the city and country shown under their name, or empty",
+  "status": "one of: ${STATUS_OPTIONS.join(' | ')}, or empty when the pages do not make it clear",
+  "current_role": "their current or most recent job title, or Student, or empty",
+  "experience_years": 0,
+  "headline": "their headline, or empty",
+  "about": "their About text, or empty",
+  "skills": ["skills listed on the profile"],
+  "experience": ["Role at Company (dates)"],
+  "education": "school and field, or empty",
+  "profile_views": 0,
+  "search_appearances": 0,
+  "missing": ["parts LinkedIn shows as empty or asks them to add, e.g. profile photo, about, experience, skills"],
+  "applications": [{"title": "job title", "company": "company", "when": "as written, e.g. Applied 3d ago", "status": "applied, viewed, interview, rejected or closed"}],
+  "tips": ["3 to 5 short plain tips, said to the person as 'you', each tied to something seen on these pages, most useful first"]
+}
+"experience_years" is their total years of paid work, counted from the dates under Experience; use null when no work dates are shown.
+Use null for a number that is not on the pages. Use an empty list when nothing is listed.`,
+    0.2,
+  );
+  const ai = parseJson<Record<string, unknown>>(text);
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  const applications = Array.isArray(ai.applications) ? ai.applications : [];
+  return {
+    readAt: new Date().toISOString(),
+    name: String(ai.name || '').trim(),
+    location: String(ai.location || '').trim(),
+    status: String(ai.status || '').trim(),
+    currentRole: String(ai.current_role || '').trim(),
+    experienceYears: count(ai.experience_years),
+    headline: String(ai.headline || ''),
+    about: String(ai.about || ''),
+    skills: list(ai.skills),
+    experience: list(ai.experience),
+    education: String(ai.education || ''),
+    profileViews: count(ai.profile_views),
+    searchAppearances: count(ai.search_appearances),
+    missing: list(ai.missing),
+    applications: applications.filter((a) => a && typeof a === 'object').map((a) => {
+      const row = a as Record<string, unknown>;
+      return { title: String(row.title || ''), company: String(row.company || ''), when: String(row.when || ''), status: String(row.status || 'applied') };
+    }).filter((a) => a.title),
+    tips: list(ai.tips),
+  };
+}
+
+/** Builds the profile from the LinkedIn read alone. The user is asked nothing: what they want is worked out from what is there. */
+export async function buildProfile(linkedin: LinkedIn): Promise<Profile> {
+  const text = await ask(
+    'You are a career coach AI. Always respond with valid JSON only.',
+    `You are a professional career coach. Create a structured candidate profile from what was read on this person's own LinkedIn.
+They were asked nothing, so work out what they want from what is here.
+
+Name: ${linkedin.name || 'not shown'}
+Lives in: ${linkedin.location || 'Bangladesh'}
+Status: ${linkedin.status || 'not clear'}
+Current role: ${linkedin.currentRole || 'none shown'}
+Education: ${linkedin.education || 'none shown'}
+Experience years: ${linkedin.experienceYears ?? 'not shown'}
+${linkedInNotes(linkedin)}
+Return this JSON only:
+{
+  "name": "...",
+  "headline": "concise one-line professional headline",
+  "summary": "2-3 sentence professional summary, written without he/she/they pronouns",
+  "current_role": "...",
+  "target_role": "the one job title they are most likely looking for now. Judge first from the jobs they applied to, then from their current role, headline and education. A student or fresh graduate gets an entry-level title in their field. Never empty.",
+  "skills": ["skills listed on the profile; when none are listed, the skills their experience and education clearly show"],
+  "experience_years": 0,
+  "education": "...",
+  "work_preference": "Remote, Hybrid, On-site or Any: judge from the jobs they applied to, and say Any when that is not clear",
+  "location_preference": ["the city they live in", "Remote"],
+  "readiness_score": 5,
+  "strengths": ["strength1", "strength2", "strength3"],
+  "gaps": ["gap1", "gap2"],
+  "biggest_challenge": "the one thing most in their way, as a short plain phrase, judged from the gaps, the missing profile parts and how their applications went"
+}
+"readiness_score" is 1 to 10: an honest judgement of how ready they are to get the target role, from their experience, skills and how complete the profile is.`,
+    0.3,
+  );
+
+  let ai: Record<string, unknown> = {};
+  try { ai = parseJson<Record<string, unknown>>(text); } catch { /* fall back to what LinkedIn says, below */ }
+  const word = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  const target = word(ai.target_role) || linkedin.applications[0]?.title || linkedin.currentRole;
+  if (!target) throw new Error('no target role');
+  const skills = list(ai.skills);
+  const places = list(ai.location_preference);
+  const gaps = list(ai.gaps);
+  const readiness = Math.min(10, Math.max(1, Math.round(Number(ai.readiness_score)) || 5));
+  return {
+    name: word(ai.name) || linkedin.name,
+    headline: word(ai.headline) || linkedin.headline || target,
+    summary: word(ai.summary) || `Seeking a ${target} role.`,
+    current_role: word(ai.current_role) || linkedin.currentRole,
+    target_role: target,
+    skills: skills.length ? skills : linkedin.skills,
+    experience_years: Number(ai.experience_years ?? linkedin.experienceYears) || 0,
+    education: word(ai.education) || linkedin.education,
+    work_preference: word(ai.work_preference) || 'Any',
+    location_preference: places.length ? places : [linkedin.location || 'Bangladesh', 'Remote'],
+    readiness_score: readiness,
+    strengths: list(ai.strengths),
+    gaps,
+    job_ready: readiness >= 7,
+    biggest_challenge: word(ai.biggest_challenge) || gaps[0] || '',
+  };
+}
+
+const BATCH = 25;
+
+/** Rates every job and puts the best fits first. Long lists go to the AI in batches, because it drops rows from one long answer. */
+export async function rankJobs(profile: Profile, jobs: Job[], linkedin: LinkedIn | null = null): Promise<Job[]> {
+  if (!jobs.length) return [];
+  const batches: Job[][] = [];
+  for (let i = 0; i < jobs.length; i += BATCH) batches.push(jobs.slice(i, i + BATCH));
+  const answers = await Promise.allSettled(batches.map((batch) => rateBatch(profile, batch, linkedin)));
+  const failed = answers.find((answer) => answer.status === 'rejected');
+  if (failed && answers.every((answer) => answer.status === 'rejected')) throw failed.reason;
+  const rated = answers.flatMap((answer, i) => (answer.status === 'fulfilled' ? answer.value : batches[i]));
+  return rated.sort((x, y) => (y.fit ?? 0) - (x.fit ?? 0));
+}
+
+async function rateBatch(profile: Profile, jobs: Job[], linkedin: LinkedIn | null): Promise<Job[]> {
+  const text = await ask(
+    'You are a job-matching AI. Return only a JSON array.',
+    `Candidate:
+Target: ${profile.target_role}
+Skills: ${profile.skills.slice(0, 10).join(', ')}
+Experience: ${profile.experience_years} years
+Work type: ${profile.work_preference}
+Lives in: Bangladesh
+Wants to work in: ${profile.location_preference.join(', ')}
+${linkedInNotes(linkedin)}
+Rate how well each of these jobs fits this candidate. A remote job open only to people in other countries gets a low fit, and the reason says so.${linkedin?.applications.length ? ' A job they already applied to gets a low fit, and the reason says so.' : ''}
+Return a JSON array with exactly ${jobs.length} objects, one for every job number below. Leave none out:
+[{"n": 3, "fit": 9, "why": "one short plain sentence on why it fits or not, said to the candidate as 'you'"}]
+"n" is the job number below, "fit" is 1 to 10.
+
+Jobs:
+${jobs.map((j, i) => `${i + 1}. ${j.title} at ${j.company} (${j.remote ? 'remote, open to: ' : ''}${j.location}) — ${j.description.slice(0, 80)}`).join('\n')}`,
+    0.2,
+  );
+
+  try {
+    const order = parseJson<{ n: number; fit: number; why: string }[]>(text);
+    const seen = new Set<number>();
+    const ranked: Job[] = [];
+    for (const row of order) {
+      const job = jobs[row.n - 1];
+      if (!job || seen.has(row.n)) continue;
+      seen.add(row.n);
+      ranked.push({ ...job, fit: Math.min(10, Math.max(1, Math.round(Number(row.fit)) || 5)), why: String(row.why || '') });
+    }
+    return ranked.concat(jobs.filter((_, i) => !seen.has(i + 1)));
+  } catch {
+    return jobs;
+  }
+}
+
+export function writeLetter(profile: Profile, job: Job): Promise<string> {
+  return ask(
+    'You are an expert cover letter writer. Write natural, compelling letters. No clichés.',
+    `Write a personalized cover letter.
+
+CANDIDATE:
+Name: ${profile.name}
+Headline: ${profile.headline}
+Skills: ${profile.skills.slice(0, 8).join(', ')}
+Experience: ${profile.experience_years} years
+Education: ${profile.education}
+Summary: ${profile.summary}
+
+JOB:
+Title: ${job.title}
+Company: ${job.company}
+Location: ${job.location}
+Description: ${job.description.slice(0, 400)}
+
+Write 3 paragraphs (200-250 words total):
+1. Why this specific role and company excites me
+2. My relevant skills/experience that match the job
+3. Call to action
+
+Start with: Dear Hiring Manager,
+Avoid: "I am a highly motivated individual", "I am writing to apply", and similar clichés.`,
+    0.8,
+  );
+}
+
+export async function buildRoadmap(profile: Profile, topJob: Job | undefined, linkedin: LinkedIn | null = null): Promise<Roadmap> {
+  const text = await ask(
+    'You are a career coach AI. Return only valid JSON.',
+    `Create a detailed, actionable 90-day roadmap to make this person job-ready.
+
+CANDIDATE:
+Name: ${profile.name}
+Current skills: ${profile.skills.slice(0, 8).join(', ')}
+Target role: ${profile.target_role}
+Experience: ${profile.experience_years} years
+Education: ${profile.education}
+Current readiness: ${profile.readiness_score}/10
+Skill gaps: ${profile.gaps.join(', ')}
+Biggest challenge: ${profile.biggest_challenge}
+${linkedInNotes(linkedin)}${topJob ? `\nTop matching job: ${topJob.title} at ${topJob.company}\nJob description: ${topJob.description.slice(0, 300)}` : ''}
+
+Return this JSON structure:
+{
+  "summary": "1-sentence honest assessment, said to the candidate as 'you'",
+  "gap_analysis": ["gap1", "gap2", "gap3"],
+  "week_1_2": {
+    "focus": "focus area name",
+    "tasks": ["specific task 1", "task 2", "task 3"],
+    "resources": ["free resource with URL or name"]
+  },
+  "week_3_4": {"focus": "...", "tasks": [...], "resources": [...]},
+  "month_2": {"focus": "...", "tasks": [...], "resources": [...]},
+  "month_3": {"focus": "...", "tasks": [...], "resources": [...]},
+  "portfolio_projects": ["build X that does Y", "create Z to demonstrate W"],
+  "quick_wins": ["do this today 1", "do this today 2", "do this today 3"],
+  "timeline_to_ready": "X weeks",
+  "motivational_message": "personalized 1-2 sentence encouragement for ${profile.name}"
+}`,
+    0.6,
+  );
+
+  const period = (value: unknown): Period | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const p = value as Partial<Period>;
+    return { focus: String(p.focus || ''), tasks: list(p.tasks), resources: list(p.resources) };
+  };
+
+  try {
+    const ai = parseJson<Partial<Roadmap>>(text);
+    return {
+      summary: String(ai.summary || ''),
+      gap_analysis: list(ai.gap_analysis),
+      week_1_2: period(ai.week_1_2),
+      week_3_4: period(ai.week_3_4),
+      month_2: period(ai.month_2),
+      month_3: period(ai.month_3),
+      portfolio_projects: list(ai.portfolio_projects),
+      quick_wins: list(ai.quick_wins),
+      timeline_to_ready: String(ai.timeline_to_ready || ''),
+      motivational_message: String(ai.motivational_message || ''),
+    };
+  } catch {
+    return {
+      summary: "Let's close your skill gaps step by step.",
+      gap_analysis: profile.gaps,
+      portfolio_projects: [],
+      quick_wins: ['Update your LinkedIn headline today', 'Practice 3 interview questions out loud', 'Start one portfolio project this week'],
+      timeline_to_ready: '8-12 weeks',
+      motivational_message: `You're closer than you think, ${profile.name}. Every expert was once a beginner. Start today.`,
+    };
+  }
+}

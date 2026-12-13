@@ -1,0 +1,26 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  load: () => ipcRenderer.invoke('store:load'),
+  saveSession: (session) => ipcRenderer.invoke('store:saveSession', session),
+  resetSession: () => ipcRenderer.invoke('store:resetSession'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  connect: (key) => ipcRenderer.invoke('ai:connect', key),
+  chat: (request) => ipcRenderer.invoke('ai:chat', request),
+  searchBoards: (role, where) => ipcRenderer.invoke('boards:search', role, where),
+  saveLetter: (letter) => ipcRenderer.invoke('letter:save', letter),
+  openUrl: (url) => ipcRenderer.invoke('open:url', url),
+  openLetters: () => ipcRenderer.invoke('open:letters'),
+  linkedinOpenInBrowser: (page) => ipcRenderer.invoke('linkedin:openInBrowser', page),
+  linkedinCopied: (anyway) => ipcRenderer.invoke('linkedin:copied', anyway),
+  linkedinStopCopy: () => ipcRenderer.invoke('linkedin:stopCopy'),
+  linkedinRead: () => ipcRenderer.invoke('linkedin:read'),
+  linkedinCancel: () => ipcRenderer.invoke('linkedin:cancel'),
+  linkedinSignedIn: () => ipcRenderer.invoke('linkedin:signedIn'),
+  linkedinSignOut: () => ipcRenderer.invoke('linkedin:signOut'),
+  onLinkedinProgress: (listener) => {
+    const handler = (_event, step) => listener(step);
+    ipcRenderer.on('linkedin:progress', handler);
+    return () => ipcRenderer.removeListener('linkedin:progress', handler);
+  },
+});
