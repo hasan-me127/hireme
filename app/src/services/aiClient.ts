@@ -87,6 +87,11 @@ export interface LinkedIn {
 export interface LinkedInPages { profile: string[]; applied: string[]; archived: string[]; picks: string[] }
 export type LinkedInRead = { ok: true; pages: LinkedInPages } | { ok: false; reason: 'closed' | 'blocked' | 'busy' };
 
+/** What the app sees on the USB cable. `guide` says which phone maker's settings steps fit. */
+export type PhoneGuide = 'xiaomi' | 'samsung' | 'oppo' | 'vivo' | 'other';
+export interface PhoneState { step: 'tools' | 'no-phone' | 'iphone' | 'debug-off' | 'allow' | 'ready'; name?: string; brand?: string; guide?: PhoneGuide }
+export type PhoneRead = { ok: true; partial: boolean; pages: LinkedInPages } | { ok: false; reason: 'gone' | 'no-linkedin' | 'locked' | 'blocked' | 'signed-out' };
+
 export interface Session {
   profile: Profile | null;
   linkedin: LinkedIn | null;
@@ -121,6 +126,10 @@ declare global {
       linkedinSignedIn(): Promise<boolean>;
       linkedinSignOut(): Promise<boolean>;
       onLinkedinProgress(listener: (step: string) => void): () => void;
+      phoneState(): Promise<PhoneState>;
+      phonePrepare(): Promise<boolean>;
+      phoneRead(): Promise<PhoneRead>;
+      onPhoneProgress(listener: (step: string) => void): () => void;
     };
   }
 }
@@ -196,6 +205,7 @@ Return this JSON only:
 }
 "experience_years" is their total years of paid work, counted from the dates under Experience; use null when no work dates are shown.
 "job_picks" has one row for every job card under JOBS LINKEDIN PICKS FOR THEM, in page order, at most 25. A card is a job title followed by its company and place. Never put the jobs they applied to in it.
+Text read from a phone shows the same card again where screens overlap: list each application and each job pick once.
 Use null for a number that is not on the pages. Use an empty list when nothing is listed.`,
     0.2,
   );

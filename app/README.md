@@ -6,14 +6,16 @@ builds your profile, searches bdjobs.com for Bangladesh and three worldwide
 remote boards (Jobicy, Remotive, Himalayas), rates each job,
 writes cover letters and makes a 90-day plan. It searches again on its own every 6 hours while open.
 
-Your LinkedIn is all it needs. Two ways to let it read:
+Your LinkedIn is all it needs. Three ways to let it read:
 
-- **Your own browser** (the easy way): the app opens your profile, your applied jobs and your job picks in the browser you already use,
+- **Your Android phone on a USB cable** (the main way): the app sees the phone, shows how to turn on USB debugging when it is off,
+  then opens LinkedIn on the phone and reads the three pages itself. It only scrolls. The first time it downloads Google's adb tool (about 10 MB).
+- **Your own browser**: the app opens your profile, your applied jobs and your job picks in the browser you already use,
   where you are already signed in, also with Google. You copy each page (Ctrl + A, Ctrl + C) and the app reads the copy.
 - **A LinkedIn window inside the app**: you sign in there once with email and password, and the app reads the pages itself.
   Google sign-in does not work there, because Google refuses sign-ins inside app windows.
 
-Nothing happens on the phone, so this works the same for Android and iPhone users.
+The phone way is for Android only; iPhone users take the browser way.
 
 ## Run it
 
@@ -88,6 +90,7 @@ It is a small jointed figure drawn in SVG and moved by code in `src/components/C
 - `electron/main.js`: the window, saved data, and every network call (AI and the job boards). The key never reaches the page.
   bdjobs.com has no official public API; the app uses the address its own website uses, so bdjobs can change or block it.
   Jobicy, Remotive and Himalayas are named and linked: each job row names its board and opens the board's own page.
-- `electron/linkedin.js`: both LinkedIn ways. The clipboard is looked at only while a copy is expected. The in-app sign-in is kept apart from the app's own pages.
+- `electron/phone.js`: the phone way. It finds adb (or downloads it), tells apart no phone, an iPhone, USB debugging off, waiting for Allow and ready, and reads LinkedIn's screen text with `uiautomator`.
+- `electron/linkedin.js`: the browser way and the sign-in window. The clipboard is looked at only while a copy is expected. The in-app sign-in is kept apart from the app's own pages.
 - `src/`: the screens (React + TypeScript). `styles/globals.css` holds the colours, type and button rules.
 - Saved data: profile, jobs and plan in `session.json`, letters as text files in `cover_letters/`, both in the app's user data folder.

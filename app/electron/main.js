@@ -3,6 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const linkedin = require('./linkedin');
+const phone = require('./phone');
 
 const APP_NAME = 'Landit';
 const API = 'https://open.bigmodel.cn/api/paas/v4';
@@ -317,6 +318,7 @@ ipcMain.handle('open:letters', () => {
   return shell.openPath(dir);
 });
 linkedin.register(ipcMain);
+phone.register(ipcMain);
 
 // ── Window ───────────────────────────────────────────────────
 function createWindow() {

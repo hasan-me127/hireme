@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Mood } from './Character';
 import { useStore } from '../App';
-import { readLinkedIn, type LinkedIn, type LinkedInPages } from '../services/aiClient';
+import { readLinkedIn, type LinkedIn, type LinkedInPages, type PhoneGuide, type PhoneState } from '../services/aiClient';
 import { ago } from '../services/jobSearch';
 import './LinkedIn.css';
 
 const KEY = /Mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 
 const READING: Record<string, string> = {
+  phone: 'Opening LinkedIn on your phone…',
   profile: 'Opening your profile…',
   applied: 'Reading the jobs you applied to…',
   archived: 'Checking the jobs that closed…',
@@ -22,6 +23,46 @@ const FAILS: Record<string, [string, string]> = {
   nothing: ['Nothing was copied.', 'Try again when you are ready.'],
   ai: ['I could not make sense of what I read.', 'Try again in a minute.'],
   empty: ['I could not find your profile in that copy.', 'Sign in to LinkedIn in your browser, then copy your profile page again.'],
+  tools: ['I could not get the phone tools.', 'Check your internet, then try again.'],
+  gone: ['I lost the phone.', 'Check the cable, then try again.'],
+  locked: ['Your phone screen is locked.', 'Unlock it, then try again.'],
+  'no-linkedin': ['LinkedIn is not on this phone.', 'Install it from the Play Store and sign in, then try again. Or use your browser.'],
+  'signed-out': ['LinkedIn is not signed in on this phone.', 'Open LinkedIn on the phone, sign in, then try again.'],
+  'phone-blocked': ['LinkedIn did not open on the phone.', 'Open LinkedIn once by hand, then try again.'],
+};
+
+// How to switch USB debugging on, by phone maker.
+const GUIDES: Record<PhoneGuide, string[]> = {
+  xiaomi: [
+    'Open Settings, then About phone.',
+    'Tap “OS version” (on older phones “MIUI version”) 7 times, until it says you are a developer.',
+    'Go back. Open Additional settings, then Developer options.',
+    'Turn on USB debugging. Turn on “USB debugging (Security settings)” too, so I can scroll.',
+  ],
+  samsung: [
+    'Open Settings, then About phone, then Software information.',
+    'Tap “Build number” 7 times, until it says developer mode is on.',
+    'Go back to Settings. Open Developer options at the bottom.',
+    'Turn on USB debugging.',
+  ],
+  oppo: [
+    'Open Settings, then About device, then Version.',
+    'Tap “Build number” 7 times, until it says you are a developer.',
+    'Go back. Open Additional settings (or System), then Developer options.',
+    'Turn on USB debugging.',
+  ],
+  vivo: [
+    'Open Settings, then More settings (or System management), then About phone.',
+    'Tap “Software version” 7 times, until it says you are a developer.',
+    'Go back one step. Open Developer options.',
+    'Turn on USB debugging.',
+  ],
+  other: [
+    'Open Settings, then About phone.',
+    'Tap “Build number” 7 times, until it says you are a developer.',
+    'Go back. Open System, then Developer options.',
+    'Turn on USB debugging.',
+  ],
 };
 
 type CopyPage = 'profile' | 'applied' | 'picks';
@@ -35,12 +76,14 @@ type Stage =
   | { at: 'intro' }
   | { at: 'copy'; page: CopyPage; opened: boolean; got: Partial<Record<CopyPage, string[]>>; unsure?: boolean }
   | { at: 'signin' }
-  | { at: 'reading'; step: string }
-  | { at: 'done'; linkedin: LinkedIn }
-  | { at: 'failed'; reason: string };
+  | { at: 'phone'; phone: PhoneState | null; insist: boolean }
+  | { at: 'reading'; step: string; onPhone?: boolean }
+  | { at: 'done'; linkedin: LinkedIn; onPhone?: boolean; partial?: boolean }
+  | { at: 'failed'; reason: string; onPhone?: boolean };
 
 /**
- * Runs one LinkedIn read. Two ways in: the user's own browser (they copy three pages, the app reads the copies),
+ * Runs one LinkedIn read. Three ways in: the user's Android phone on a USB cable (the app reads LinkedIn on the phone),
+ * the user's own browser (they copy three pages, the app reads the copies),
  * or a sign-in window inside the app (the app reads the pages by itself).
  * On the first run the profile is all the app has to go on, so a read without one fails.
  */
@@ -48,17 +91,71 @@ export function useLinkedIn(first = false) {
   const [stage, setStage] = useState<Stage>({ at: 'intro' });
   const run = useRef(0);
 
-  const understand = useCallback(async (pages: LinkedInPages, mine: number) => {
+  const understand = useCallback(async (pages: LinkedInPages, mine: number, phone?: { partial: boolean }) => {
     const show = (next: Stage) => { if (run.current === mine) setStage(next); };
     show({ at: 'reading', step: 'ai' });
     try {
       const linkedin = await readLinkedIn(pages);
       const person = linkedin.name || linkedin.currentRole || linkedin.headline || linkedin.education || linkedin.skills.length;
-      show(first && !person ? { at: 'failed', reason: 'empty' } : { at: 'done', linkedin });
+      show(first && !person ? { at: 'failed', reason: 'empty', onPhone: Boolean(phone) } : { at: 'done', linkedin, onPhone: Boolean(phone), partial: phone?.partial });
     } catch {
       show({ at: 'failed', reason: 'ai' });
     }
   }, [first]);
+
+  // ── Android phone on a USB cable ──
+  const startPhone = useCallback(() => {
+    run.current += 1;
+    setStage({ at: 'phone', phone: null, insist: false });
+  }, []);
+
+  // While the cable screen is up, keep looking: no phone, debugging off, waiting for Allow, ready. It moves on by itself.
+  const watchingPhone = stage.at === 'phone';
+  useEffect(() => {
+    if (!watchingPhone) return;
+    let alive = true;
+    let busy = false;
+    const show = (phone: PhoneState) => {
+      if (alive) setStage((now) => (now.at !== 'phone' || (now.phone?.step === phone.step && now.phone?.name === phone.name) ? now : { ...now, phone }));
+    };
+    const look = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        let phone = await window.api.phoneState();
+        if (phone.step === 'tools') {
+          show(phone);
+          if (!(await window.api.phonePrepare())) { if (alive) setStage({ at: 'failed', reason: 'tools', onPhone: true }); return; }
+          phone = await window.api.phoneState();
+        }
+        show(phone);
+      } finally {
+        busy = false;
+      }
+    };
+    void look();
+    const timer = window.setInterval(() => void look(), 1500);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [watchingPhone]);
+
+  const insistPhone = useCallback(() => setStage((now) => (now.at === 'phone' ? { ...now, insist: true } : now)), []);
+
+  const readPhone = useCallback(async () => {
+    const mine = run.current + 1;
+    run.current = mine;
+    const show = (next: Stage) => { if (run.current === mine) setStage(next); };
+    show({ at: 'reading', step: 'phone', onPhone: true });
+    const stop = window.api.onPhoneProgress((step) => show({ at: 'reading', step, onPhone: true }));
+    try {
+      const result = await window.api.phoneRead();
+      if (!result.ok) { show({ at: 'failed', reason: result.reason === 'blocked' ? 'phone-blocked' : result.reason, onPhone: true }); return; }
+      await understand(result.pages, mine, { partial: result.partial });
+    } catch {
+      show({ at: 'failed', reason: 'ai', onPhone: true });
+    } finally {
+      stop();
+    }
+  }, [understand]);
 
   // ── own browser ──
   const startCopy = useCallback(() => {
@@ -130,14 +227,70 @@ export function useLinkedIn(first = false) {
   }, []);
 
   useEffect(() => () => { run.current += 1; void window.api.linkedinStopCopy(); }, []);
-  return { stage, startCopy, openPage, takeAnyway, skipPage: () => takePage([]), start, cancel };
+  return { stage, startPhone, insistPhone, readPhone, startCopy, openPage, takeAnyway, skipPage: () => takePage([]), start, cancel };
 }
 
 type Flow = ReturnType<typeof useLinkedIn>;
 interface Button { label: string; run(): void }
 
+function Guide({ guide }: { guide: PhoneGuide }) {
+  return (
+    <>
+      <ol className="steps">{GUIDES[guide].map((step) => <li key={step}>{step}</li>)}</ol>
+      <p className="meta">If you already see Developer options in Settings, start at step 3. I am watching: this moves on by itself.</p>
+    </>
+  );
+}
+
+/** The cable screen: what the helper says for what it sees on the USB port. */
+function phoneView(flow: Flow, seen: PhoneState | null, insist: boolean): { mood: Mood; title: string; body: ReactNode } {
+  if (!seen) return { mood: 'idle', title: 'Looking for your phone…', body: null };
+  if (seen.step === 'tools') {
+    return { mood: 'thinking', title: 'Getting the phone tools ready…', body: <p className="sub">One small download from Google, about 10 MB. Only the first time.</p> };
+  }
+  if (seen.step === 'ready') {
+    return {
+      mood: 'happy',
+      title: `Your ${seen.name} is connected.`,
+      body: (
+        <>
+          <p className="sub">
+            I open LinkedIn on the phone for about a minute and read your profile, the jobs you applied to and the jobs LinkedIn picks for you. Unlock the phone and leave it alone while I read.
+          </p>
+          <p className="meta">I only scroll. What I read goes to the AI, and is saved on this computer only.</p>
+        </>
+      ),
+    };
+  }
+  if (seen.step === 'allow') {
+    return { mood: 'looking', title: 'Look at your phone and tap Allow.', body: <p className="sub">Tick “Always allow from this computer” first, so it does not ask again.</p> };
+  }
+  if (seen.step === 'iphone') {
+    return { mood: 'thinking', title: 'This is an iPhone.', body: <p className="sub">I can only read Android phones through the cable. Apple does not allow it on iPhones. Use your browser instead: you copy three pages there.</p> };
+  }
+  if (seen.step === 'debug-off') {
+    return { mood: 'thinking', title: `I can see your ${seen.brand} phone. USB debugging is off.`, body: <Guide guide={seen.guide ?? 'other'} /> };
+  }
+  if (insist) return { mood: 'thinking', title: 'Then USB debugging is off, or the cable only charges.', body: <Guide guide="other" /> };
+  return {
+    mood: 'idle',
+    title: 'Plug your Android phone into this computer.',
+    body: (
+      <>
+        <p className="sub">Use its USB cable. I open LinkedIn on the phone and read it myself, so you copy nothing.</p>
+        <p className="meta">
+          Android phones only. Some cables only charge, so use the one that came with the phone.{' '}
+          <button type="button" className="link" onClick={flow.insistPhone}>It is plugged in already</button>
+        </p>
+      </>
+    ),
+  };
+}
+
 /** What the helper says and shows at each point of the read. `first` is the first-run wording. */
-export function linkedInView({ stage }: Flow, first = false): { mood: Mood; title: string; body: ReactNode } {
+export function linkedInView(flow: Flow, first = false): { mood: Mood; title: string; body: ReactNode } {
+  const { stage } = flow;
+  if (stage.at === 'phone') return phoneView(flow, stage.phone, stage.insist);
   if (stage.at === 'copy') {
     const { title, what } = COPY[stage.page];
     return {
@@ -175,7 +328,11 @@ export function linkedInView({ stage }: Flow, first = false): { mood: Mood; titl
     };
   }
   if (stage.at === 'reading') {
-    return { mood: 'looking', title: 'Reading your LinkedIn…', body: <p className="sub" aria-live="polite">{READING[stage.step] ?? READING.profile}</p> };
+    return {
+      mood: 'looking',
+      title: 'Reading your LinkedIn…',
+      body: <p className="sub" aria-live="polite">{READING[stage.step] ?? READING.profile}{stage.onPhone && stage.step !== 'ai' && ' Leave the phone alone for about a minute.'}</p>,
+    };
   }
   if (stage.at === 'failed') {
     const [title, text] = FAILS[stage.reason] ?? FAILS.ai;
@@ -189,7 +346,16 @@ export function linkedInView({ stage }: Flow, first = false): { mood: Mood; titl
       jobPicks.length ? `${jobPicks.length} ${jobPicks.length === 1 ? 'job' : 'jobs'} LinkedIn picks for you` : '',
     ].filter(Boolean);
     const last = found.pop();
-    return { mood: 'happy', title: 'Got it.', body: <p className="sub">I found {found.length ? `${found.join(', ')} and ${last}` : last}.</p> };
+    return {
+      mood: 'happy',
+      title: 'Got it.',
+      body: (
+        <>
+          <p className="sub">I found {found.length ? `${found.join(', ')} and ${last}` : last}.{stage.partial && ' I could only read the top of each page.'}</p>
+          {stage.onPhone && <p className="meta">You can turn USB debugging off again now.</p>}
+        </>
+      ),
+    };
   }
   return {
     mood: 'idle',
@@ -197,10 +363,10 @@ export function linkedInView({ stage }: Flow, first = false): { mood: Mood; titl
     body: (
       <>
         <p className="sub">
-          The easy way: I open LinkedIn in your own browser, where you are already signed in, also with Google. You copy three pages and I read them: your profile, the jobs you applied to and the jobs LinkedIn picks for you.
+          The best way: plug in your Android phone with its USB cable. I open LinkedIn on the phone and read your profile, the jobs you applied to and the jobs LinkedIn picks for you. You copy nothing.
           {first ? ' From them I work out the job you want.' : ' Then my advice fits you, not just anyone.'}
         </p>
-        <p className="meta">What I read goes to the AI, and is saved on this computer only.</p>
+        <p className="meta">No Android phone or no cable? Use your browser: you copy three pages there instead. What I read goes to the AI, and is saved on this computer only.</p>
       </>
     ),
   };
@@ -209,9 +375,10 @@ export function linkedInView({ stage }: Flow, first = false): { mood: Mood; titl
 /** The main button for the current point of the read, if there is one. */
 export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void): Button | null {
   const { stage } = flow;
-  if (stage.at === 'intro') return { label: 'Use my browser', run: flow.startCopy };
+  if (stage.at === 'intro') return { label: 'Use my phone', run: flow.startPhone };
+  if (stage.at === 'phone') return stage.phone?.step === 'ready' ? { label: 'Read my LinkedIn', run: () => void flow.readPhone() } : null;
   if (stage.at === 'copy' && !stage.opened) return { label: COPY[stage.page].open, run: () => void flow.openPage() };
-  if (stage.at === 'failed') return { label: 'Try again', run: flow.cancel };
+  if (stage.at === 'failed') return { label: 'Try again', run: stage.onPhone ? flow.startPhone : flow.cancel };
   if (stage.at === 'done') return { label: 'Continue', run: () => onDone(stage.linkedin) };
   return null;
 }
@@ -219,7 +386,8 @@ export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void)
 /** The quieter buttons beside the main one. On the first run the profile page cannot be skipped. */
 export function linkedInExtras(flow: Flow, first = false): Button[] {
   const { stage } = flow;
-  if (stage.at === 'intro') return [{ label: 'Sign in here instead', run: () => void flow.start() }];
+  if (stage.at === 'intro') return [{ label: 'Sign in here instead', run: () => void flow.start() }, { label: 'Use my browser', run: flow.startCopy }];
+  if (stage.at === 'phone' || (stage.at === 'failed' && stage.onPhone)) return [{ label: 'Use my browser instead', run: flow.startCopy }];
   if (stage.at === 'signin') return [{ label: 'Cancel', run: flow.cancel }];
   if (stage.at === 'copy') {
     const again: Button[] = stage.opened ? [{ label: 'Open it again', run: () => void flow.openPage() }] : [];

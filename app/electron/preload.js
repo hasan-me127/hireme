@@ -23,4 +23,12 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('linkedin:progress', handler);
     return () => ipcRenderer.removeListener('linkedin:progress', handler);
   },
+  phoneState: () => ipcRenderer.invoke('phone:state'),
+  phonePrepare: () => ipcRenderer.invoke('phone:prepare'),
+  phoneRead: () => ipcRenderer.invoke('phone:read'),
+  onPhoneProgress: (listener) => {
+    const handler = (_event, step) => listener(step);
+    ipcRenderer.on('phone:progress', handler);
+    return () => ipcRenderer.removeListener('phone:progress', handler);
+  },
 });
