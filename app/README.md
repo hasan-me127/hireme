@@ -6,16 +6,13 @@ builds your profile, searches bdjobs.com for Bangladesh and three worldwide
 remote boards (Jobicy, Remotive, Himalayas), rates each job,
 writes cover letters and makes a 90-day plan. It searches again on its own every 6 hours while open.
 
-Your LinkedIn is all it needs. Three ways to let it read:
+Your LinkedIn is all it needs, and it is read from **your Android phone on a USB cable**: the app sees the phone,
+shows how to turn on USB debugging when it is off, then opens LinkedIn on the phone and reads three pages itself.
+It only scrolls. The first time it downloads Google's adb tool (about 10 MB). When something is in the way
+(a locked or dark screen, a pulled cable, another app in front) the app names it.
 
-- **Your Android phone on a USB cable** (the main way): the app sees the phone, shows how to turn on USB debugging when it is off,
-  then opens LinkedIn on the phone and reads the three pages itself. It only scrolls. The first time it downloads Google's adb tool (about 10 MB).
-- **Your own browser**: the app opens your profile, your applied jobs and your job picks in the browser you already use,
-  where you are already signed in, also with Google. You copy each page (Ctrl + A, Ctrl + C) and the app reads the copy.
-- **A LinkedIn window inside the app**: you sign in there once with email and password, and the app reads the pages itself.
-  Google sign-in does not work there, because Google refuses sign-ins inside app windows.
-
-The phone way is for Android only; iPhone users take the browser way.
+Two older ways are still in the code but no screen offers them: copying the pages from the user's own browser, and a
+LinkedIn sign-in window inside the app. iPhones cannot be read.
 
 ## Run it
 

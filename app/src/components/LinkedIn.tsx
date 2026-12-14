@@ -36,7 +36,7 @@ const FAILS: Record<string, [string, string]> = {
   'other-app': ['Another app came in front on the phone.', 'Close it or go back to the home screen, and do not touch the phone while I read. Then try again.'],
   chooser: ['The phone is asking which app should open LinkedIn.', 'On the phone choose LinkedIn and tap Always, then try again.'],
   'cannot-read': ['I could not read the phone screen.', 'Unlock the phone, open LinkedIn once by hand, then try again.'],
-  'no-linkedin': ['LinkedIn is not on this phone.', 'Install it from the Play Store and sign in, then try again. Or use your browser.'],
+  'no-linkedin': ['LinkedIn is not on this phone.', 'Install it from the Play Store and sign in, then try again.'],
   'signed-out': ['LinkedIn is not signed in on this phone.', 'Open LinkedIn on the phone, sign in, then try again.'],
   'phone-blocked': ['LinkedIn opened, but it showed nothing I could read.', 'Open LinkedIn on the phone, wait until your profile shows, then try again.'],
 };
@@ -92,9 +92,9 @@ type Stage =
   | { at: 'failed'; reason: string; onPhone?: boolean; page?: string };
 
 /**
- * Runs one LinkedIn read. Three ways in: the user's Android phone on a USB cable (the app reads LinkedIn on the phone),
- * the user's own browser (they copy three pages, the app reads the copies),
- * or a sign-in window inside the app (the app reads the pages by itself).
+ * Runs one LinkedIn read from the user's Android phone on a USB cable: the app reads LinkedIn on the phone.
+ * The owner made the phone the only way on 2026-12-14. The two older ways are still in this file and in
+ * electron/linkedin.js, but no screen offers them: the user's own browser (they copy three pages) and a sign-in window inside the app.
  * On the first run the profile is all the app has to go on, so a read without one fails.
  */
 export function useLinkedIn(first = false) {
@@ -265,7 +265,7 @@ function phoneView(flow: Flow, seen: PhoneState | null, insist: boolean): { mood
     return { mood: 'thinking', title: `Your ${seen.name} is connected, but its screen is locked.`, body: <p className="sub">Unlock the phone. I am watching: this moves on by itself.</p> };
   }
   if (seen.step === 'ready' && seen.problem === 'no-linkedin') {
-    return { mood: 'thinking', title: `Your ${seen.name} is connected, but LinkedIn is not on it.`, body: <p className="sub">Install LinkedIn from the Play Store and sign in. I am watching: this moves on by itself. Or use your browser.</p> };
+    return { mood: 'thinking', title: `Your ${seen.name} is connected, but LinkedIn is not on it.`, body: <p className="sub">Install LinkedIn from the Play Store and sign in. I am watching: this moves on by itself.</p> };
   }
   if (seen.step === 'ready') {
     return {
@@ -285,7 +285,7 @@ function phoneView(flow: Flow, seen: PhoneState | null, insist: boolean): { mood
     return { mood: 'looking', title: 'Look at your phone and tap Allow.', body: <p className="sub">Tick “Always allow from this computer” first, so it does not ask again.</p> };
   }
   if (seen.step === 'iphone') {
-    return { mood: 'thinking', title: 'This is an iPhone.', body: <p className="sub">I can only read Android phones through the cable. Apple does not allow it on iPhones. Use your browser instead: you copy three pages there.</p> };
+    return { mood: 'thinking', title: 'This is an iPhone.', body: <p className="sub">I can only read Android phones through the cable. Apple does not allow it on iPhones. Plug in an Android phone that has your LinkedIn. I am watching.</p> };
   }
   if (seen.step === 'debug-off') {
     return { mood: 'thinking', title: `I can see your ${seen.brand} phone. USB debugging is off.`, body: <Guide guide={seen.guide ?? 'other'} /> };
@@ -390,10 +390,10 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
     body: (
       <>
         <p className="sub">
-          The best way: plug in your Android phone with its USB cable. I open LinkedIn on the phone and read your profile, the jobs you applied to and the jobs LinkedIn picks for you. You copy nothing.
+          Plug in your Android phone with its USB cable. I open LinkedIn on the phone and read your profile, the jobs you applied to and the jobs LinkedIn picks for you. You type and copy nothing.
           {first ? ' From them I work out the job you want.' : ' Then my advice fits you, not just anyone.'}
         </p>
-        <p className="meta">No Android phone or no cable? Use your browser: you copy three pages there instead. What I read goes to the AI, and is saved on this computer only.</p>
+        <p className="meta">You need an Android phone with the LinkedIn app, and its USB cable. What I read goes to the AI, and is saved on this computer only.</p>
       </>
     ),
   };
@@ -402,7 +402,7 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
 /** The main button for the current point of the read, if there is one. */
 export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void): Button | null {
   const { stage } = flow;
-  if (stage.at === 'intro') return { label: 'Use my phone', run: flow.startPhone };
+  if (stage.at === 'intro') return { label: 'Connect my phone', run: flow.startPhone };
   if (stage.at === 'phone') return stage.phone?.step === 'ready' && !stage.phone.problem ? { label: 'Read my LinkedIn', run: () => void flow.readPhone() } : null;
   if (stage.at === 'copy' && !stage.opened) return { label: COPY[stage.page].open, run: () => void flow.openPage() };
   if (stage.at === 'failed') return { label: 'Try again', run: stage.onPhone ? flow.startPhone : flow.cancel };
@@ -413,8 +413,6 @@ export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void)
 /** The quieter buttons beside the main one. On the first run the profile page cannot be skipped. */
 export function linkedInExtras(flow: Flow, first = false): Button[] {
   const { stage } = flow;
-  if (stage.at === 'intro') return [{ label: 'Sign in here instead', run: () => void flow.start() }, { label: 'Use my browser', run: flow.startCopy }];
-  if (stage.at === 'phone' || (stage.at === 'failed' && stage.onPhone)) return [{ label: 'Use my browser instead', run: flow.startCopy }];
   if (stage.at === 'signin') return [{ label: 'Cancel', run: flow.cancel }];
   if (stage.at === 'copy') {
     const again: Button[] = stage.opened ? [{ label: 'Open it again', run: () => void flow.openPage() }] : [];

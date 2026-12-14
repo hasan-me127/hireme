@@ -107,13 +107,15 @@ export function Settings() {
           </div>
         </li>
 
-        <li>
-          <div>
-            <h2>LinkedIn</h2>
-            <p className="sub">{linkedIn ? 'You are signed in to LinkedIn inside this app.' : 'Not signed in. I ask when I need to read your LinkedIn.'}</p>
-          </div>
-          {linkedIn && <button type="button" className="btn btn-quiet btn-sm" onClick={() => void signOut()}>Sign out</button>}
-        </li>
+        {linkedIn && (
+          <li>
+            <div>
+              <h2>LinkedIn</h2>
+              <p className="sub">You signed in to LinkedIn inside this app with an older version. It is no longer needed.</p>
+            </div>
+            <button type="button" className="btn btn-quiet btn-sm" onClick={() => void signOut()}>Sign out</button>
+          </li>
+        )}
 
         <li>
           <div>

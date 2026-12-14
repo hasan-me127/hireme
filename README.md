@@ -16,7 +16,7 @@ You answer no questions. Landit reads your LinkedIn, works out the job you want,
 - reminds you of one small task every day
 - searches again every 6 hours while it is open
 
-No account. No API key. Nothing to pay.
+No account. No API key. Nothing to pay. You need an Android phone with the LinkedIn app, and its USB cable.
 
 ![The jobs page of Landit](docs/screen-jobs.png)
 
@@ -57,7 +57,6 @@ Landit is not signed with a paid certificate, so Windows and macOS warn you once
 
 1. Press Start.
 2. Plug your Android phone into the computer with its USB cable. Landit shows how to turn on USB debugging if it is off. Then it opens LinkedIn on the phone and reads three pages by itself: your profile, the jobs you applied to and the jobs LinkedIn picks for you.
-   No Android phone or no cable? Press "Use my browser". Landit opens the same three pages in your own browser and you copy each one (Ctrl + A, then Ctrl + C).
 3. Landit builds your profile and starts searching.
 
 ![Landit asks for your LinkedIn](docs/screen-linkedin.png)
@@ -68,10 +67,10 @@ After that it keeps a list of jobs with the best fits first, writes letters when
 
 ## Your data
 
-- Landit reads only three LinkedIn pages: your profile, the jobs you applied to and the jobs LinkedIn picks for you. On the phone it only scrolls and installs nothing. In the browser way it looks at the clipboard only while it waits for your copy.
+- Landit reads only three LinkedIn pages: your profile, the jobs you applied to and the jobs LinkedIn picks for you. On the phone it only scrolls and installs nothing.
 - The text of those pages goes to an AI service (Zhipu AI) through Landit's own relay. The AI writes your profile, the job ratings, the letters and the plan.
 - Your profile, jobs and letters are saved on your computer only. There is no Landit account.
-- Landit never sees your LinkedIn password, on the phone or in your own browser.
+- Landit never sees your LinkedIn password.
 
 ## Good to know
 
@@ -80,8 +79,8 @@ After that it keeps a list of jobs with the best fits first, writes letters when
 - For networking Landit never makes up names. Each button opens LinkedIn's own search for real people or companies.
 - The free AI is shared by everyone. Each computer gets 60 uses a day, and one search uses 3. When the limit is reached it works again the next day. You can also add your own key in Settings.
 - Job boards: [bdjobs.com](https://bdjobs.com), [Jobicy](https://jobicy.com), [Remotive](https://remotive.com) and [Himalayas](https://himalayas.app). Every job row names its board and opens the board's own page. bdjobs.com has no public API, so Landit uses the address the bdjobs website itself uses. It can stop working if bdjobs changes it.
-- LinkedIn does not let apps fetch its jobs from the internet. So Landit reads your job picks from your own phone or from the page you copy, and a LinkedIn job row opens a LinkedIn search for that job, not the job itself.
-- The phone way works with Android phones only. The first time, Landit downloads Google's small phone tool (about 10 MB). With an iPhone, use the browser way.
+- LinkedIn does not let apps fetch its jobs from the internet. So Landit reads your job picks from your own phone, and a LinkedIn job row opens a LinkedIn search for that job, not the job itself.
+- Landit needs an Android phone. It does not work with an iPhone, because Apple does not let a computer read an iPhone's screen. The first time, Landit downloads Google's small phone tool (about 10 MB).
 - Reading LinkedIn on your phone is automated use of your own account, and LinkedIn's rules do not welcome automation. Landit reads a few screens, only when you press the button.
 - The Windows and Mac files are built on a Linux computer. If one does not start on yours, please open an issue.
 
