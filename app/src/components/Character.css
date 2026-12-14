@@ -11,6 +11,7 @@
 /* Props show only in the mood that needs them. */
 .buddy [data-prop] { opacity: 0; transition: opacity 0.22s ease; }
 .buddy[data-mood='looking'] [data-prop='lens'],
+.buddy[data-mood='scrolling'] [data-prop='phone'],
 .buddy[data-mood='running'] [data-prop='dashes'],
 .buddy[data-mood='thinking'] [data-prop='dots'],
 .buddy[data-mood='typing'] [data-prop='seat'],
@@ -73,6 +74,16 @@
 @keyframes buddy-fall {
   from { transform: translateY(-10px) rotate(0deg); }
   to { transform: translateY(330px) rotate(340deg); }
+}
+
+/* Jobs found on the big phone fly out of its top, one after the other. */
+.buddy .buddy-found { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.buddy[data-mood='scrolling'] .buddy-found { animation: buddy-found 2.7s ease-out infinite; }
+@keyframes buddy-found {
+  0% { transform: translate(0, 14px) scale(0.5); opacity: 0; }
+  14% { transform: translate(0, 0) scale(1); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--drift), -52px) scale(1); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

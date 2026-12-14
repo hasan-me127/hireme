@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import './Character.css';
 
-export type Mood = 'idle' | 'looking' | 'running' | 'thinking' | 'typing' | 'tired' | 'happy' | 'celebrating';
-export const MOODS: Mood[] = ['idle', 'looking', 'running', 'thinking', 'typing', 'tired', 'happy', 'celebrating'];
+export type Mood = 'idle' | 'looking' | 'scrolling' | 'running' | 'thinking' | 'typing' | 'tired' | 'happy' | 'celebrating';
+export const MOODS: Mood[] = ['idle', 'looking', 'scrolling', 'running', 'thinking', 'typing', 'tired', 'happy', 'celebrating'];
 
 const INK = '#141A2A';
 const SKIN = '#C98B5F';
@@ -20,6 +20,9 @@ const MOUTH = '#4A1A14';
 const TONGUE = '#F08A75';
 const DESK = '#DCE8FF';
 const DESK_LEG = '#143074';
+const CARD_PITCH = 30; // one job card on the big phone, and how far one swipe moves the list
+const CARD_MARKS = [TIE, '#4D9FFF', '#FFC857']; // the list repeats every three cards
+const PHONE_X = 38; // left edge of the big phone, from the standing hip
 
 // ── The rig ──────────────────────────────────────────────────
 // One side-on figure facing right. Every angle is in degrees from
@@ -44,9 +47,10 @@ interface Spec {
   legN: Point; legF: Point;
   footN?: number; footF?: number;
   tie?: number; lookX?: number; lookY?: number; blink?: number;
+  scroll?: number; // how far the list on the big phone has moved
 }
 
-const KEYS = ['x', 'y', 'lean', 'head', 'nU', 'nL', 'fU', 'fL', 'nT', 'nS', 'nF', 'fT', 'fS', 'fF', 'tie', 'lookX', 'lookY', 'blink'] as const;
+const KEYS = ['x', 'y', 'lean', 'head', 'nU', 'nL', 'fU', 'fL', 'nT', 'nS', 'nF', 'fT', 'fS', 'fF', 'tie', 'lookX', 'lookY', 'blink', 'scroll'] as const;
 type Pose = Record<(typeof KEYS)[number], number>;
 
 const turn = (vx: number, vy: number, deg: number): Point => {
@@ -102,7 +106,7 @@ function resolve(s: Spec, t: number): Pose {
   return {
     x: s.x, y: s.y, lean: s.lean, head: s.head,
     nU, nL, fU, fL, nT, nS, nF: s.footN ?? 0, fT, fS, fF: s.footF ?? 0,
-    tie: s.tie ?? 0, lookX: s.lookX ?? 0, lookY: s.lookY ?? 0, blink: s.blink ?? blinkAt(t),
+    tie: s.tie ?? 0, lookX: s.lookX ?? 0, lookY: s.lookY ?? 0, blink: s.blink ?? blinkAt(t), scroll: s.scroll ?? 0,
   };
 }
 
@@ -139,6 +143,24 @@ const SPECS: Record<Mood, (t: number) => Spec> = {
       armN: { to: [38 + 3 * scan, -62 - 2 * scan] }, armF: { a: [swing - 2, swing + 16] },
       legN: [nx - 6, ny], legF: [fx - 10, fy], footN: nf, footF: ff,
       tie: -4 + 3 * sin(p), lookX: 2.5 * scan,
+    };
+  },
+
+  // Searching on a big phone: the finger drags the list up one card, lifts, comes back down and drags again.
+  scrolling(t) {
+    const breath = sin(t * 1.7);
+    const u = (t / 1.1) % 1;
+    const dragging = u < 0.42;
+    const k = dragging ? u / 0.42 : (u - 0.42) / 0.58;
+    const ease = k * k * (3 - 2 * k);
+    const up = dragging ? ease : 1 - ease; // 0 = finger low on the glass, 1 = one card higher
+    const off = dragging ? 0 : sin(PI * k); // finger lifted off the glass on the way back
+    return {
+      x: PHONE_X - 46, y: breath * 0.7, lean: 8, head: 11 - 4 * up,
+      armN: { to: [PHONE_X + 20 - 8 * off, -26 - CARD_PITCH * up] }, armF: { a: [-10 - breath, 2] },
+      legN: [PHONE_X - 36, GROUND], legF: [PHONE_X - 54, GROUND], footF: -11 * max(0, sin(t * 5.7)),
+      tie: 4 + breath, lookX: 2.5, lookY: 2.5 - 2.5 * up,
+      scroll: ((Math.floor(t / 1.1) % CARD_MARKS.length) + (dragging ? ease : 1)) * CARD_PITCH,
     };
   },
 
@@ -221,7 +243,7 @@ const SPECS: Record<Mood, (t: number) => Spec> = {
 };
 
 type Parts = Record<string, SVGGElement>;
-const PART_NAMES = ['shadow', 'armFU', 'armFL', 'legFT', 'legFS', 'legFF', 'torso', 'legNT', 'legNS', 'legNF', 'tie', 'head', 'face', 'eyes', 'armNU', 'armNL', 'fx'];
+const PART_NAMES = ['shadow', 'armFU', 'armFL', 'legFT', 'legFS', 'legFF', 'torso', 'legNT', 'legNS', 'legNF', 'tie', 'head', 'face', 'eyes', 'armNU', 'armNL', 'fx', 'scroll'];
 
 function draw(parts: Parts, p: Pose) {
   const place = (name: string, x: number, y: number, deg: number) =>
@@ -258,6 +280,7 @@ function draw(parts: Parts, p: Pose) {
 
   parts.face.setAttribute('transform', `translate(${p.lookX.toFixed(2)} ${p.lookY.toFixed(2)})`);
   parts.eyes.setAttribute('transform', `translate(0 -1) scale(1 ${(1 - 0.9 * p.blink).toFixed(3)}) translate(0 1)`);
+  parts.scroll.setAttribute('transform', `translate(0 ${(-(p.scroll % (CARD_PITCH * CARD_MARKS.length))).toFixed(2)})`);
   const [hcx, hcy] = turn(HEAD_OFFSET.x, HEAD_OFFSET.y, p.head);
   parts.fx.setAttribute('transform', `translate(${(neckX + hcx).toFixed(2)} ${(neckY + hcy).toFixed(2)})`);
   const lift = min(1, max(0, -p.y / 50));
@@ -317,7 +340,7 @@ const BROWS: Record<string, [string, string]> = {
   cock: ['M5 -11.5 Q9 -13.5 13 -12', 'M19 -15 Q23 -18 27 -14.5'],
 };
 const BROW_FOR: Record<Mood, string> = {
-  idle: 'flat', looking: 'up', running: 'set', thinking: 'cock', typing: 'flat', tired: 'sad', happy: 'up', celebrating: 'up',
+  idle: 'flat', looking: 'up', scrolling: 'up', running: 'set', thinking: 'cock', typing: 'flat', tired: 'sad', happy: 'up', celebrating: 'up',
 };
 
 function Face({ mood }: { mood: Mood }) {
@@ -347,7 +370,7 @@ function Face({ mood }: { mood: Mood }) {
       {mood === 'looking' && <ellipse cx="18" cy="14" rx="2.7" ry="3.1" fill={MOUTH} />}
       {mood === 'running' && <path d="M11 10.5 Q17.5 19.5 24 10.5 Z" fill={MOUTH} />}
       {mood === 'thinking' && <path d="M12 14.5 Q18 15.5 23 11.5" {...stroke(2.6)} />}
-      {mood === 'typing' && (
+      {(mood === 'typing' || mood === 'scrolling') && (
         <>
           <path d="M19.5 13.5 q2.6 5.2 5.2 0 Z" fill={TONGUE} />
           <path d="M11 13.5 H25" {...stroke(2.6)} />
@@ -466,6 +489,32 @@ export function Character({ mood }: { mood: Mood }) {
         <rect x={gx + 26} y={gy - 20} width="34" height="4" rx="2" fill="#F2F6FC" />
         <path d={`M${gx + 58} ${gy - 19} L${gx + 71} ${gy - 54}`} {...stroke(4.5, '#F2F6FC')} />
         <path d={`M${gx + 55.5} ${gy - 21} L${gx + 67.5} ${gy - 53}`} {...stroke(2, '#9CC7FF')} />
+      </g>
+
+      <g data-prop="phone" transform={`translate(${gx + PHONE_X} ${gy - 62})`}>
+        <rect width="60" height="146" rx="10" fill={INK} />
+        <rect x="5" y="10" width="50" height="124" rx="4" fill={DESK} />
+        <clipPath id="buddy-screen"><rect x="5" y="10" width="50" height="124" rx="4" /></clipPath>
+        <g clipPath="url(#buddy-screen)">
+          <g data-p="scroll">
+            {Array.from({ length: 8 }, (_, i) => (
+              <g key={i} transform={`translate(8 ${13 + i * CARD_PITCH})`}>
+                <rect width="44" height={CARD_PITCH - 5} rx="4" fill="#FFFFFF" />
+                <rect x="4" y="5" width="9" height="9" rx="2" fill={CARD_MARKS[i % CARD_MARKS.length]} />
+                <path d="M17 7.5 H38" {...stroke(3, TROUSER)} />
+                <path d={`M17 13.5 H${i % 2 ? 31 : 35} M4 19.5 H${i % 2 ? 36 : 27}`} {...stroke(2.4, SLEEVE_FAR)} />
+              </g>
+            ))}
+          </g>
+        </g>
+        <rect x="22" y="4" width="16" height="3" rx="1.5" fill={TROUSER} />
+        {[-13, 3, 17].map((drift, i) => (
+          <g key={drift} className="buddy-found" style={{ '--drift': `${drift}px`, animationDelay: `${i * 0.9}s` } as CSSProperties}>
+            <rect x="19" y="-18" width="22" height="15" rx="3" fill="#FFFFFF" />
+            <rect x="22" y="-15" width="5" height="5" rx="1.5" fill={CARD_MARKS[i]} />
+            <path d="M30 -12.5 h8 M22 -7 h15" {...stroke(2, SLEEVE_FAR)} />
+          </g>
+        ))}
       </g>
 
       <g data-p="head">

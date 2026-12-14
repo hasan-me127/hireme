@@ -16,6 +16,9 @@ const READING: Record<string, string> = {
   ai: 'Making sense of what I read…',
 };
 
+/** The pages read on the phone, in order. */
+const PHONE_PAGES = ['profile', 'applied', 'archived', 'picks'];
+
 const FAILS: Record<string, [string, string]> = {
   closed: ['The LinkedIn window was closed.', 'Open it again when you are ready.'],
   blocked: ['LinkedIn did not show your pages.', 'Wait a few minutes, then try again.'],
@@ -93,7 +96,7 @@ export function useLinkedIn(first = false) {
 
   const understand = useCallback(async (pages: LinkedInPages, mine: number, phone?: { partial: boolean }) => {
     const show = (next: Stage) => { if (run.current === mine) setStage(next); };
-    show({ at: 'reading', step: 'ai' });
+    show({ at: 'reading', step: 'ai', onPhone: Boolean(phone) });
     try {
       const linkedin = await readLinkedIn(pages);
       const person = linkedin.name || linkedin.currentRole || linkedin.headline || linkedin.education || linkedin.skills.length;
@@ -328,10 +331,17 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
     };
   }
   if (stage.at === 'reading') {
+    // On the phone the helper swipes through a big phone while the real one is being read.
+    const swiping = stage.onPhone && stage.step !== 'ai';
+    const page = PHONE_PAGES.indexOf(stage.step) + 1;
     return {
-      mood: 'looking',
+      mood: swiping ? 'scrolling' : stage.onPhone ? 'thinking' : 'looking',
       title: 'Reading your LinkedIn…',
-      body: <p className="sub" aria-live="polite">{READING[stage.step] ?? READING.profile}{stage.onPhone && stage.step !== 'ai' && ' Leave the phone alone for about a minute.'}</p>,
+      body: (
+        <p className="sub" aria-live="polite">
+          {READING[stage.step] ?? READING.profile}{swiping && page > 0 && ` Page ${page} of ${PHONE_PAGES.length}.`}{swiping && ' Leave the phone alone for about a minute.'}
+        </p>
+      ),
     };
   }
   if (stage.at === 'failed') {

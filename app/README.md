@@ -73,11 +73,12 @@ Anyone can still use their own key: Settings, then "Use my own key".
 
 ## The helper
 
-One character, eight moods: idle, looking, running, thinking, typing, tired, happy, celebrating.
+One character, nine moods: idle, looking, scrolling, running, thinking, typing, tired, happy, celebrating.
 It is a small jointed figure drawn in SVG and moved by code in `src/components/Character.tsx`, with no image files.
 
 | It does this | When |
 |---|---|
+| Swipes through a big phone | Reading LinkedIn on your phone |
 | Runs | Asking the job boards |
 | Thinks | Rating jobs, building your profile or plan |
 | Types at a desk | Writing a cover letter |
