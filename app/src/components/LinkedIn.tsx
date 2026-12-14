@@ -4,7 +4,7 @@ import { useStore } from '../App';
 import { readLinkedIn, type LinkedIn, type LinkedInPages, type PhoneGuide, type PhoneState, type ProfileStep } from '../services/aiClient';
 import { ago } from '../services/jobSearch';
 import { profileLine, speak } from '../services/sound';
-import { profileStepId } from '../services/today';
+import { profileStage, profileStepId } from '../services/today';
 import './LinkedIn.css';
 
 const KEY = /Mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl';
@@ -556,7 +556,7 @@ export function LinkedInPage() {
     return (
       <div className="view">
         <h1>LinkedIn</h1>
-        <ReadFlow onDone={(linkedin) => { saveLinkedIn(linkedin); setReading(false); }} onClose={data ? () => setReading(false) : undefined} />
+        <ReadFlow onDone={(linkedin) => { void saveLinkedIn(linkedin); setReading(false); }} onClose={data ? () => setReading(false) : undefined} />
       </div>
     );
   }
@@ -575,6 +575,16 @@ export function LinkedInPage() {
     <div className="view">
       <h1>LinkedIn</h1>
       <p className="sub lead">Read from your LinkedIn {ago(data.readAt)}.</p>
+
+      {profileStage(steps) === 'new' && (
+        <section className="first-step">
+          <h2>First, develop your profile</h2>
+          <p className="sub">
+            Your LinkedIn is just getting started, so I can only guess what fits you. Do the parts below on LinkedIn; one a day is fine. Then come back, plug in your phone and let me read it again. With a fuller profile I find better jobs and give better advice.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => setReading(true)}>I updated my profile: read it again</button>
+        </section>
+      )}
 
       <dl className="facts facts-wide read-facts">
         {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="num">{value}</dd></div>)}

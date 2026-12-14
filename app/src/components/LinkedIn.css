@@ -24,6 +24,8 @@
 
 .applied { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
 .applied .sub { flex: none; }
+.first-step { padding: 18px 20px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--raised); }
+.first-step .btn { margin-top: 14px; align-self: flex-start; }
 .applied .btn, .applied .actions { flex: none; }
 .view section h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 700; color: var(--text-3); }
 

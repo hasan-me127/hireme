@@ -13,6 +13,7 @@
 //   task         "Here is one small task for today."                                   the daily reminder
 
 import type { Mood } from '../components/Character';
+import { profileStage } from './today';
 import congrats from '../../assets/voice/congrats.ogg';
 import found from '../../assets/voice/found.ogg';
 import foundEarly from '../../assets/voice/foundEarly.ogg';
@@ -47,10 +48,8 @@ export function speak(line: Line) {
 
 /** What to say about a LinkedIn profile that was just read, from how many of its parts are filled in. */
 export function profileLine(parts: { done: boolean }[]): Line | null {
-  if (parts.length < 5) return null;
-  const open = parts.filter((part) => !part.done).length;
-  if (open >= parts.length - 2) return 'profileNew';
-  return open <= 1 ? 'profileGood' : 'profileSome';
+  const stage = profileStage(parts);
+  return stage && ({ new: 'profileNew', some: 'profileSome', good: 'profileGood' } as const)[stage];
 }
 
 // While the helper keeps searching it says so, twice at most.

@@ -6,7 +6,7 @@ import { Settings } from './Setup';
 import { Brand, SEARCH_EVERY_HOURS, useStore, type View } from '../App';
 import { isEarly, type Period } from '../services/aiClient';
 import { ago } from '../services/jobSearch';
-import { profileStepId } from '../services/today';
+import { profileStage, profileStepId } from '../services/today';
 import './Dashboard.css';
 
 const STRONG_FIT = 8;
@@ -140,6 +140,7 @@ function Today() {
       <p className="sub lead">
         {hired ? 'The search is paused. Your jobs, letters and plan are still here.'
           : busy === 'search' ? 'I am out looking. Results in a moment.'
+          : profileStage(steps) === 'new' ? 'Start with your LinkedIn profile. When it is filled in, come back and let me read it again: then I find better jobs for you.'
           : session.jobs.length && early ? `${session.jobs.length} possible jobs to look at. You are at the start, so you do not have to choose yet.`
           : session.jobs.length ? `${session.jobs.length} jobs on your list for ${session.profile?.target_role}.`
           : 'No jobs on your list yet.'}

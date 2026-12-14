@@ -5,6 +5,17 @@ const PERIODS = ['week_1_2', 'week_3_4', 'month_2', 'month_3'] as const;
 /** The key under which a ticked step of the profile guide is kept in the list of done things. */
 export const profileStepId = (part: string) => `profile:${part.toLowerCase()}`;
 
+/**
+ * How far along a LinkedIn profile is, from how many parts of the guide are filled in:
+ * "new" is almost empty (develop it first, then come back), "some" is partly there, "good" is filled in.
+ */
+export function profileStage(parts: { done: boolean }[] | undefined): 'new' | 'some' | 'good' | null {
+  if (!parts || parts.length < 5) return null;
+  const open = parts.filter((part) => !part.done).length;
+  if (open >= parts.length - 2) return 'new';
+  return open <= 1 ? 'good' : 'some';
+}
+
 /** `short` is the task in a few words, for the helper's line. */
 export interface TodayTask { id: string; text: string; short: string; from: 'profile' | 'plan' }
 

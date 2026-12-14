@@ -6,7 +6,7 @@ import { Shell } from './components/Dashboard';
 import { buildProfile, buildRoadmap, isEarly, writeLetter, type Job, type LinkedIn, type Session } from './services/aiClient';
 import { findJobs } from './services/jobSearch';
 import { setSounds, speak } from './services/sound';
-import { dayKey, todayTask } from './services/today';
+import { dayKey, profileStage, todayTask } from './services/today';
 import './App.css';
 
 export const APP_NAME = 'Landit';
@@ -34,7 +34,7 @@ interface Store {
   setAutoSearch(on: boolean): void;
   setOption(name: Option, on: boolean): void;
   finishOnboarding(linkedin: LinkedIn): Promise<boolean>;
-  saveLinkedIn(linkedin: LinkedIn): void;
+  saveLinkedIn(linkedin: LinkedIn): Promise<void>;
   tell(mood: Mood, line: string, after?: string): void;
   search(): Promise<void>;
   draftLetter(job: Job): Promise<void>;
@@ -176,7 +176,8 @@ export function App() {
       const profile = await buildProfile(linkedin);
       update({ profile });
       setBusy(null);
-      setView('today');
+      // An almost empty profile comes first: open on the guide that says what to add before coming back.
+      setView(profileStage(linkedin.profileSteps) === 'new' ? 'linkedin' : 'today');
       void (async () => {
         await search();
         if (!profile.job_ready && !sessionRef.current.roadmap) await makePlan();
@@ -237,9 +238,24 @@ export function App() {
       void window.api.setSettings({ [name]: on });
     },
     finishOnboarding, search, draftLetter, makePlan, tell: say,
-    saveLinkedIn(linkedin) {
+    // Coming back after working on the profile: read again, build the profile again from what is there now, and search again.
+    async saveLinkedIn(linkedin) {
+      const filled = (read: LinkedIn | null) => (read?.profileSteps ?? []).filter((part) => part.done).length;
+      const grew = filled(linkedin) - filled(sessionRef.current.linkedin);
       update({ linkedin });
-      say('happy', 'I read your LinkedIn.', 'My advice now fits what is on your profile.');
+      if (busyRef.current) return;
+      setBusy('profile');
+      say('thinking', 'Reading what changed on your profile…');
+      try {
+        update({ profile: await buildProfile(linkedin) });
+        setBusy(null);
+        await search();
+        // Said last, after the search, so the search does not talk over it.
+        if (grew > 0) say('happy', `${grew} more ${grew === 1 ? 'part is' : 'parts are'} on your profile now. Well done.`, 'Your jobs and advice now fit the new profile.');
+      } catch (e) {
+        setBusy(null);
+        say('tired', trouble(e, 'I read your LinkedIn, but could not update your profile.'), 'Try Read again in a minute.');
+      }
     },
     toggleDone(key) {
       const done = sessionRef.current.done;
