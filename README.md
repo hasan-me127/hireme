@@ -59,9 +59,15 @@ Landit is not signed with a paid certificate, so Windows and macOS warn you once
 2. Plug your Android phone into the computer with its USB cable. Landit shows how to turn on USB debugging if it is off. Then it opens LinkedIn on the phone and reads three pages by itself: your profile, the jobs you applied to and the jobs LinkedIn picks for you.
 3. Landit builds your profile and starts searching.
 
-![Landit asks for your LinkedIn](docs/screen-linkedin.png)
+![Landit asks for your phone](docs/screen-linkedin.png)
 
 After that it keeps a list of jobs with the best fits first, writes letters when you ask, and gives you a plan with tasks to tick off.
+
+When the profile is new, Landit starts there: what to add, in which order, with text you can paste. Come back when it is filled in and Landit reads it again.
+
+![The profile guide](docs/screen-guide.png)
+
+![People and companies to add to your network](docs/screen-network.png)
 
 ![The 90-day plan](docs/screen-plan.png)
 

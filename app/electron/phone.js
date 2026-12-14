@@ -43,9 +43,12 @@ const android = (maker, name) => ({ brand: MAKERS[maker]?.[0] || 'Android', guid
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// adb also looks for phones over Wi-Fi, which makes Windows show a firewall alert. Only the cable is used here, so that search is off.
+const QUIET_ADB = { ...process.env, ADB_MDNS: '0', ADB_MDNS_OPENSCREEN: '0' };
+
 function run(file, args, timeout = 20000) {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout, windowsHide: true, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
+    execFile(file, args, { timeout, windowsHide: true, maxBuffer: 32 * 1024 * 1024, env: QUIET_ADB }, (error, stdout) => {
       resolve({ ok: !error, out: String(stdout || '') });
     });
   });

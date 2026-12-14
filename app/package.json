@@ -1,7 +1,7 @@
 {
   "name": "landit",
   "productName": "Landit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Landit: a job search helper with a character that stays with you until you land the job",
   "main": "electron/main.js",
   "scripts": {
