@@ -11,29 +11,36 @@ const PAGES = [
   ['profile', `${SITE}/in/me/`, 10],
   ['applied', `${SITE}/my-items/saved-jobs/?cardType=APPLIED`, 4],
   ['archived', `${SITE}/my-items/saved-jobs/?cardType=ARCHIVED`, 3],
+  ['picks', `${SITE}/jobs/collections/recommended/`, 4],
 ];
 const SIGN_IN_PATH = /^\/(login|checkpoint|uas|authwall|signup)/;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Page text as clean lines: no blanks, no repeats, and nothing from the chat panel at the end of the page. */
-function pageLines(text) {
+/**
+ * Page text as clean lines: no blanks, and nothing from the chat panel at the end of the page.
+ * Repeats are dropped on the profile only: on a list of jobs two cards can share a company or a place, and both lines are needed.
+ */
+function pageLines(text, keepRepeats) {
   const lines = [];
   for (const raw of String(text).split('\n')) {
     const line = raw.replace(/\s+/g, ' ').trim();
     if (lines.length > 20 && /^messaging$/i.test(line)) break;
-    if (line && !lines.includes(line)) lines.push(line);
+    if (line && (keepRepeats || !lines.includes(line))) lines.push(line);
   }
   return lines.slice(0, 500);
 }
 
 // ── Way 1: the user's own browser ────────────────────────────
 // The clipboard is looked at only between "open the page" and the copy arriving.
-// A copy of the applied-jobs page does not hold the word LinkedIn, so that page is known by its tab names.
+// A copy of the applied-jobs page does not hold the word LinkedIn, so that page is known by its tab names,
+// and the job picks page by the words on its job cards.
 const TABS = ['Saved', 'In Progress', 'Applied', 'Archived'];
+const CARD_WORDS = [/easy apply/i, /promoted/i, /job picks/i, /applicants/i, /\bapply\b/i, /\bjobs\b/i];
 const LOOKS_RIGHT = {
   profile: (text) => text.length >= 300 && /linkedin/i.test(text),
   applied: (text) => text.length >= 100 && (/linkedin/i.test(text) || TABS.filter((tab) => text.includes(tab)).length >= 3),
+  picks: (text) => text.length >= 200 && (/linkedin/i.test(text) || CARD_WORDS.filter((word) => word.test(text)).length >= 2),
 };
 let copying = null;
 
@@ -52,8 +59,9 @@ async function copied(anyway) {
   const text = await clipboard.readText();
   if (!copying || !text.trim() || text === copying.before) return null;
   if (!anyway && !LOOKS_RIGHT[copying.page](text)) return { unsure: true };
+  const { page } = copying;
   copying = null;
-  return { lines: pageLines(text) };
+  return { lines: pageLines(text, page !== 'profile') };
 }
 
 // ── Way 2: a LinkedIn window inside the app ──────────────────
@@ -84,7 +92,7 @@ function openWindow(parent) {
 
 const pathOf = (w) => { try { return new URL(w.webContents.getURL()).pathname; } catch { return ''; } };
 
-async function pageText(w, url, scrolls) {
+async function pageText(w, url, scrolls, keepRepeats) {
   // A redirect cancels the first load, but the page still arrives, so a failed promise here is fine.
   await w.loadURL(url).catch(() => {});
   await wait(3500);
@@ -92,7 +100,7 @@ async function pageText(w, url, scrolls) {
   let quiet = 0;
   for (let i = 0; i <= scrolls && quiet < 2 && !w.isDestroyed(); i += 1) {
     const text = await w.webContents.executeJavaScript('(document.querySelector("main") || document.body).innerText', true).catch(() => '');
-    const now = pageLines(text);
+    const now = pageLines(text, keepRepeats);
     quiet = now.length > lines.length ? 0 : quiet + 1;
     if (now.length > lines.length) lines = now;
     await w.webContents.executeJavaScript('window.scrollBy(0, Math.round(window.innerHeight * 0.85))', true).catch(() => {});
@@ -114,7 +122,7 @@ async function read(parent, report) {
     const pages = {};
     for (const [name, url, scrolls] of PAGES) {
       report(name);
-      pages[name] = await pageText(w, url, scrolls);
+      pages[name] = await pageText(w, url, scrolls, name !== 'profile');
       if (!open()) return { ok: false, reason: 'closed' };
       if (SIGN_IN_PATH.test(pathOf(w))) return { ok: false, reason: 'blocked' };
     }

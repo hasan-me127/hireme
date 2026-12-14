@@ -11,6 +11,7 @@ const READING: Record<string, string> = {
   profile: 'Opening your profile…',
   applied: 'Reading the jobs you applied to…',
   archived: 'Checking the jobs that closed…',
+  picks: 'Reading the jobs LinkedIn picks for you…',
   ai: 'Making sense of what I read…',
 };
 
@@ -23,18 +24,24 @@ const FAILS: Record<string, [string, string]> = {
   empty: ['I could not find your profile in that copy.', 'Sign in to LinkedIn in your browser, then copy your profile page again.'],
 };
 
-type CopyPage = 'profile' | 'applied';
+type CopyPage = 'profile' | 'applied' | 'picks';
+const COPY_ORDER: CopyPage[] = ['profile', 'applied', 'picks'];
+const COPY: Record<CopyPage, { title: string; what: string; open: string }> = {
+  profile: { title: 'First, your LinkedIn profile.', what: 'your LinkedIn profile', open: 'Open my profile' },
+  applied: { title: 'Now the jobs you applied to.', what: 'the jobs you applied to', open: 'Open my applied jobs' },
+  picks: { title: 'Last, the jobs LinkedIn picks for you.', what: 'the jobs LinkedIn picks for you', open: 'Open my job picks' },
+};
 type Stage =
   | { at: 'intro' }
-  | { at: 'copy'; page: CopyPage; opened: boolean; profile: string[]; unsure?: boolean }
+  | { at: 'copy'; page: CopyPage; opened: boolean; got: Partial<Record<CopyPage, string[]>>; unsure?: boolean }
   | { at: 'signin' }
   | { at: 'reading'; step: string }
   | { at: 'done'; linkedin: LinkedIn }
   | { at: 'failed'; reason: string };
 
 /**
- * Runs one LinkedIn read. Two ways in: the user's own browser (they copy two pages, the app reads the copy),
- * or a sign-in window inside the app (the app reads three pages by itself).
+ * Runs one LinkedIn read. Two ways in: the user's own browser (they copy three pages, the app reads the copies),
+ * or a sign-in window inside the app (the app reads the pages by itself).
  * On the first run the profile is all the app has to go on, so a read without one fails.
  */
 export function useLinkedIn(first = false) {
@@ -56,7 +63,7 @@ export function useLinkedIn(first = false) {
   // ── own browser ──
   const startCopy = useCallback(() => {
     run.current += 1;
-    setStage({ at: 'copy', page: 'profile', opened: false, profile: [] });
+    setStage({ at: 'copy', page: 'profile', opened: false, got: {} });
   }, []);
 
   const openPage = useCallback(async () => {
@@ -68,9 +75,12 @@ export function useLinkedIn(first = false) {
   const takePage = useCallback((lines: string[]) => {
     if (stage.at !== 'copy') return;
     void window.api.linkedinStopCopy();
-    if (stage.page === 'profile') { setStage({ at: 'copy', page: 'applied', opened: false, profile: lines }); return; }
-    if (!stage.profile.length && !lines.length) { setStage({ at: 'failed', reason: 'nothing' }); return; }
-    void understand({ profile: stage.profile, applied: lines, archived: [] }, run.current);
+    const got = { ...stage.got, [stage.page]: lines };
+    const next = COPY_ORDER[COPY_ORDER.indexOf(stage.page) + 1];
+    if (next) { setStage({ at: 'copy', page: next, opened: false, got }); return; }
+    const pages: LinkedInPages = { profile: got.profile ?? [], applied: got.applied ?? [], archived: [], picks: got.picks ?? [] };
+    if (!pages.profile.length && !pages.applied.length && !pages.picks.length) { setStage({ at: 'failed', reason: 'nothing' }); return; }
+    void understand(pages, run.current);
   }, [stage, understand]);
 
   const waitingForCopy = stage.at === 'copy' && stage.opened;
@@ -129,14 +139,15 @@ interface Button { label: string; run(): void }
 /** What the helper says and shows at each point of the read. `first` is the first-run wording. */
 export function linkedInView({ stage }: Flow, first = false): { mood: Mood; title: string; body: ReactNode } {
   if (stage.at === 'copy') {
-    const what = stage.page === 'profile' ? 'your LinkedIn profile' : 'the jobs you applied to';
+    const { title, what } = COPY[stage.page];
     return {
       mood: stage.unsure ? 'thinking' : stage.opened ? 'looking' : 'idle',
-      title: stage.page === 'profile' ? 'First, your LinkedIn profile.' : 'Now the jobs you applied to.',
+      title,
       body: stage.opened ? (
         <>
           <ol className="steps">
-            <li>In your browser, click once on the page.</li>
+            {stage.page === 'picks' && <li>In your browser, scroll the list of jobs down to its end, so every job is loaded.</li>}
+            <li>{stage.page === 'picks' ? 'Click once on the page.' : 'In your browser, click once on the page.'}</li>
             <li>Press {KEY} + A, then {KEY} + C. That copies the page.</li>
             <li>Come back to this window.</li>
           </ol>
@@ -171,10 +182,14 @@ export function linkedInView({ stage }: Flow, first = false): { mood: Mood; titl
     return { mood: 'tired', title, body: <p className="sub">{text}</p> };
   }
   if (stage.at === 'done') {
-    const { applications, profileViews } = stage.linkedin;
-    const jobs = applications.length ? `${applications.length} job ${applications.length === 1 ? 'application' : 'applications'}` : 'no job applications yet';
-    const views = profileViews === null ? '' : ` and ${profileViews} profile ${profileViews === 1 ? 'view' : 'views'} in the last 7 days`;
-    return { mood: 'happy', title: 'Got it.', body: <p className="sub">I found {jobs}{views}.</p> };
+    const { applications, profileViews, jobPicks = [] } = stage.linkedin;
+    const found = [
+      applications.length ? `${applications.length} job ${applications.length === 1 ? 'application' : 'applications'}` : 'no job applications yet',
+      profileViews === null ? '' : `${profileViews} profile ${profileViews === 1 ? 'view' : 'views'} in the last 7 days`,
+      jobPicks.length ? `${jobPicks.length} ${jobPicks.length === 1 ? 'job' : 'jobs'} LinkedIn picks for you` : '',
+    ].filter(Boolean);
+    const last = found.pop();
+    return { mood: 'happy', title: 'Got it.', body: <p className="sub">I found {found.length ? `${found.join(', ')} and ${last}` : last}.</p> };
   }
   return {
     mood: 'idle',
@@ -182,7 +197,7 @@ export function linkedInView({ stage }: Flow, first = false): { mood: Mood; titl
     body: (
       <>
         <p className="sub">
-          The easy way: I open LinkedIn in your own browser, where you are already signed in, also with Google. You copy two pages and I read them: your profile and the jobs you applied to.
+          The easy way: I open LinkedIn in your own browser, where you are already signed in, also with Google. You copy three pages and I read them: your profile, the jobs you applied to and the jobs LinkedIn picks for you.
           {first ? ' From them I work out the job you want.' : ' Then my advice fits you, not just anyone.'}
         </p>
         <p className="meta">What I read goes to the AI, and is saved on this computer only.</p>
@@ -195,7 +210,7 @@ export function linkedInView({ stage }: Flow, first = false): { mood: Mood; titl
 export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void): Button | null {
   const { stage } = flow;
   if (stage.at === 'intro') return { label: 'Use my browser', run: flow.startCopy };
-  if (stage.at === 'copy' && !stage.opened) return { label: stage.page === 'profile' ? 'Open my profile' : 'Open my applied jobs', run: () => void flow.openPage() };
+  if (stage.at === 'copy' && !stage.opened) return { label: COPY[stage.page].open, run: () => void flow.openPage() };
   if (stage.at === 'failed') return { label: 'Try again', run: flow.cancel };
   if (stage.at === 'done') return { label: 'Continue', run: () => onDone(stage.linkedin) };
   return null;
@@ -256,6 +271,7 @@ export function LinkedInPage() {
     ['Profile views, last 7 days', data.profileViews === null ? 'Not shown' : String(data.profileViews)],
     ['Search appearances', data.searchAppearances === null ? 'Not shown' : String(data.searchAppearances)],
     ['Jobs applied to', String(data.applications.length)],
+    ['Jobs LinkedIn picks for you', String((data.jobPicks ?? []).length)],
     ['Not selected or closed', String(closed)],
   ];
   return (

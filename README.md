@@ -7,6 +7,7 @@ Landit is a free desktop app that finds jobs for you. It is made for job seekers
 You answer no questions. Landit reads your LinkedIn, works out the job you want, and then:
 
 - finds jobs that fit you on bdjobs.com and on three worldwide remote job boards
+- adds the jobs LinkedIn itself picks for you
 - gives every job a fit score from 1 to 10 and says why
 - writes a cover letter for any job you pick
 - plans your next 90 days if you are not ready yet
@@ -52,7 +53,7 @@ Landit is not signed with a paid certificate, so Windows and macOS warn you once
 ## How it works
 
 1. Press Start.
-2. Landit opens your LinkedIn profile in your own browser, where you are already signed in. You copy the page (Ctrl + A, then Ctrl + C) and come back to Landit. Then the same for the jobs you applied to.
+2. Landit opens your LinkedIn profile in your own browser, where you are already signed in. You copy the page (Ctrl + A, then Ctrl + C) and come back to Landit. Then the same for the jobs you applied to and the jobs LinkedIn picks for you.
 3. Landit builds your profile and starts searching.
 
 ![Landit asks for your LinkedIn](docs/screen-linkedin.png)
@@ -63,7 +64,7 @@ After that it keeps a list of jobs with the best fits first, writes letters when
 
 ## Your data
 
-- Landit reads only the two pages you copy. It looks at the clipboard only while it waits for that copy.
+- Landit reads only the three pages you copy. It looks at the clipboard only while it waits for that copy.
 - The text of those pages goes to an AI service (Zhipu AI) through Landit's own relay. The AI writes your profile, the job ratings, the letters and the plan.
 - Your profile, jobs and letters are saved on your computer only. There is no Landit account.
 - When you use your own browser, Landit never sees your LinkedIn password.
@@ -73,6 +74,7 @@ After that it keeps a list of jobs with the best fits first, writes letters when
 - You need a LinkedIn profile. Without one Landit has nothing to read.
 - The free AI is shared by everyone. Each computer gets 60 uses a day, and one search uses 3. When the limit is reached it works again the next day. You can also add your own key in Settings.
 - Job boards: [bdjobs.com](https://bdjobs.com), [Jobicy](https://jobicy.com), [Remotive](https://remotive.com) and [Himalayas](https://himalayas.app). Every job row names its board and opens the board's own page. bdjobs.com has no public API, so Landit uses the address the bdjobs website itself uses. It can stop working if bdjobs changes it.
+- LinkedIn does not let apps fetch its jobs. So Landit reads your job picks from the page you copy, and a LinkedIn job row opens a LinkedIn search for that job, not the job itself.
 - The Windows and Mac files are built on a Linux computer. If one does not start on yours, please open an issue.
 
 ## For developers

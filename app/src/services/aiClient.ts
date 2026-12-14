@@ -79,10 +79,12 @@ export interface LinkedIn {
   searchAppearances: number | null;
   missing: string[];
   applications: { title: string; company: string; when: string; status: string }[];
+  /** Jobs LinkedIn itself picks for the person. Missing in reads saved before this was added. */
+  jobPicks?: { title: string; company: string; location: string }[];
   tips: string[];
 }
 
-export interface LinkedInPages { profile: string[]; applied: string[]; archived: string[] }
+export interface LinkedInPages { profile: string[]; applied: string[]; archived: string[]; picks: string[] }
 export type LinkedInRead = { ok: true; pages: LinkedInPages } | { ok: false; reason: 'closed' | 'blocked' | 'busy' };
 
 export interface Session {
@@ -111,7 +113,7 @@ declare global {
       saveLetter(letter: { title: string; company: string; url: string; text: string }): Promise<string>;
       openUrl(url: string): Promise<void>;
       openLetters(): Promise<string>;
-      linkedinOpenInBrowser(page: 'profile' | 'applied'): Promise<boolean>;
+      linkedinOpenInBrowser(page: 'profile' | 'applied' | 'picks'): Promise<boolean>;
       linkedinCopied(anyway?: boolean): Promise<{ lines: string[] } | { unsure: true } | null>;
       linkedinStopCopy(): Promise<boolean>;
       linkedinRead(): Promise<LinkedInRead>;
@@ -170,6 +172,9 @@ ${pages.applied.join('\n').slice(0, 3000)}
 ARCHIVED JOBS (closed, or not selected):
 ${pages.archived.join('\n').slice(0, 2000)}
 
+JOBS LINKEDIN PICKS FOR THEM (job cards; the long text of one opened job may be mixed in):
+${pages.picks.join('\n').slice(0, 6000)}
+
 Return this JSON only:
 {
   "name": "their full name, or empty",
@@ -186,9 +191,11 @@ Return this JSON only:
   "search_appearances": 0,
   "missing": ["parts LinkedIn shows as empty or asks them to add, e.g. profile photo, about, experience, skills"],
   "applications": [{"title": "job title", "company": "company", "when": "as written, e.g. Applied 3d ago", "status": "applied, viewed, interview, rejected or closed"}],
+  "job_picks": [{"title": "job title", "company": "company", "location": "place as written, with (Remote), (Hybrid) or (On-site) when shown"}],
   "tips": ["3 to 5 short plain tips, said to the person as 'you', each tied to something seen on these pages, most useful first"]
 }
 "experience_years" is their total years of paid work, counted from the dates under Experience; use null when no work dates are shown.
+"job_picks" has one row for every job card under JOBS LINKEDIN PICKS FOR THEM, in page order, at most 25. A card is a job title followed by its company and place. Never put the jobs they applied to in it.
 Use null for a number that is not on the pages. Use an empty list when nothing is listed.`,
     0.2,
   );
@@ -214,6 +221,10 @@ Use null for a number that is not on the pages. Use an empty list when nothing i
       const row = a as Record<string, unknown>;
       return { title: String(row.title || ''), company: String(row.company || ''), when: String(row.when || ''), status: String(row.status || 'applied') };
     }).filter((a) => a.title),
+    jobPicks: (Array.isArray(ai.job_picks) ? ai.job_picks : []).filter((p) => p && typeof p === 'object').map((p) => {
+      const row = p as Record<string, unknown>;
+      return { title: String(row.title || '').trim(), company: String(row.company || '').trim(), location: String(row.location || '').trim() };
+    }).filter((p) => p.title).slice(0, 25),
     tips: list(ai.tips),
   };
 }

@@ -8,7 +8,7 @@ writes cover letters and makes a 90-day plan. It searches again on its own every
 
 Your LinkedIn is all it needs. Two ways to let it read:
 
-- **Your own browser** (the easy way): the app opens your profile and your applied jobs in the browser you already use,
+- **Your own browser** (the easy way): the app opens your profile, your applied jobs and your job picks in the browser you already use,
   where you are already signed in, also with Google. You copy each page (Ctrl + A, Ctrl + C) and the app reads the copy.
 - **A LinkedIn window inside the app**: you sign in there once with email and password, and the app reads the pages itself.
   Google sign-in does not work there, because Google refuses sign-ins inside app windows.

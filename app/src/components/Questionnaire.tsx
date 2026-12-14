@@ -9,7 +9,7 @@ import './Questionnaire.css';
 // The first run asks the user nothing. It reads their LinkedIn and builds the profile from that.
 
 /** How far along each point of the LinkedIn read is, for the bar on top. */
-const PROGRESS: Record<string, number> = { intro: 0.2, signin: 0.4, copy: 0.4, reading: 0.8, done: 0.9, failed: 0.2 };
+const PROGRESS: Record<string, number> = { intro: 0.2, signin: 0.4, profile: 0.35, applied: 0.5, picks: 0.65, reading: 0.8, done: 0.9, failed: 0.2 };
 
 /** The first-run page frame: progress on top, the helper and what it says, one row of buttons below. */
 function Frame(props: { progress: number; mood: Mood; say: ReactNode; children?: ReactNode; bar?: ReactNode; onBack?: () => void; onSubmit?: () => void }) {
@@ -47,7 +47,7 @@ function LinkedInStep({ onBack, onDone }: { onBack(): void; onDone(linkedin: Lin
   const { stage } = flow;
   return (
     <Frame
-      progress={stage.at === 'copy' && stage.page === 'applied' ? 0.6 : PROGRESS[stage.at]}
+      progress={PROGRESS[stage.at === 'copy' ? stage.page : stage.at]}
       mood={view.mood}
       say={view.title}
       onBack={stage.at === 'intro' || stage.at === 'failed' ? onBack : stage.at === 'copy' ? flow.cancel : undefined}
