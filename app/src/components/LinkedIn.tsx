@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Mood } from './Character';
 import { useStore } from '../App';
-import { readLinkedIn, type LinkedIn, type LinkedInPages, type PhoneGuide, type PhoneState } from '../services/aiClient';
+import { readLinkedIn, type LinkedIn, type LinkedInPages, type PhoneGuide, type PhoneState, type ProfileStep } from '../services/aiClient';
 import { ago } from '../services/jobSearch';
+import { profileLine, speak } from '../services/sound';
+import { profileStepId } from '../services/today';
 import './LinkedIn.css';
 
 const KEY = /Mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl';
@@ -18,6 +20,7 @@ const READING: Record<string, string> = {
 
 /** The pages read on the phone, in order. */
 const PHONE_PAGES = ['profile', 'applied', 'archived', 'picks'];
+const READING_WHAT: Record<string, string> = { profile: 'your profile', applied: 'the jobs you applied to', archived: 'the jobs that closed', picks: 'the jobs LinkedIn picks for you' };
 
 const FAILS: Record<string, [string, string]> = {
   closed: ['The LinkedIn window was closed.', 'Open it again when you are ready.'],
@@ -27,11 +30,15 @@ const FAILS: Record<string, [string, string]> = {
   ai: ['I could not make sense of what I read.', 'Try again in a minute.'],
   empty: ['I could not find your profile in that copy.', 'Sign in to LinkedIn in your browser, then copy your profile page again.'],
   tools: ['I could not get the phone tools.', 'Check your internet, then try again.'],
-  gone: ['I lost the phone.', 'Check the cable, then try again.'],
-  locked: ['Your phone screen is locked.', 'Unlock it, then try again.'],
+  gone: ['The phone is no longer connected.', 'The cable came out, or USB debugging was turned off. Plug it in again, then try again.'],
+  locked: ['Your phone screen is locked.', 'Unlock it and keep it unlocked while I read, then try again.'],
+  asleep: ['The phone screen turned off.', 'Wake the phone, unlock it and leave the screen on while I read, then try again.'],
+  'other-app': ['Another app came in front on the phone.', 'Close it or go back to the home screen, and do not touch the phone while I read. Then try again.'],
+  chooser: ['The phone is asking which app should open LinkedIn.', 'On the phone choose LinkedIn and tap Always, then try again.'],
+  'cannot-read': ['I could not read the phone screen.', 'Unlock the phone, open LinkedIn once by hand, then try again.'],
   'no-linkedin': ['LinkedIn is not on this phone.', 'Install it from the Play Store and sign in, then try again. Or use your browser.'],
   'signed-out': ['LinkedIn is not signed in on this phone.', 'Open LinkedIn on the phone, sign in, then try again.'],
-  'phone-blocked': ['LinkedIn did not open on the phone.', 'Open LinkedIn once by hand, then try again.'],
+  'phone-blocked': ['LinkedIn opened, but it showed nothing I could read.', 'Open LinkedIn on the phone, wait until your profile shows, then try again.'],
 };
 
 // How to switch USB debugging on, by phone maker.
@@ -82,7 +89,7 @@ type Stage =
   | { at: 'phone'; phone: PhoneState | null; insist: boolean }
   | { at: 'reading'; step: string; onPhone?: boolean }
   | { at: 'done'; linkedin: LinkedIn; onPhone?: boolean; partial?: boolean }
-  | { at: 'failed'; reason: string; onPhone?: boolean };
+  | { at: 'failed'; reason: string; onPhone?: boolean; page?: string };
 
 /**
  * Runs one LinkedIn read. Three ways in: the user's Android phone on a USB cable (the app reads LinkedIn on the phone),
@@ -100,7 +107,10 @@ export function useLinkedIn(first = false) {
     try {
       const linkedin = await readLinkedIn(pages);
       const person = linkedin.name || linkedin.currentRole || linkedin.headline || linkedin.education || linkedin.skills.length;
-      show(first && !person ? { at: 'failed', reason: 'empty', onPhone: Boolean(phone) } : { at: 'done', linkedin, onPhone: Boolean(phone), partial: phone?.partial });
+      if (first && !person) { show({ at: 'failed', reason: 'empty', onPhone: Boolean(phone) }); return; }
+      const verdict = profileLine(linkedin.profileSteps ?? []);
+      if (verdict && run.current === mine) speak(verdict); // "Your profile is blank", "Good profile"
+      show({ at: 'done', linkedin, onPhone: Boolean(phone), partial: phone?.partial });
     } catch {
       show({ at: 'failed', reason: 'ai' });
     }
@@ -119,7 +129,7 @@ export function useLinkedIn(first = false) {
     let alive = true;
     let busy = false;
     const show = (phone: PhoneState) => {
-      if (alive) setStage((now) => (now.at !== 'phone' || (now.phone?.step === phone.step && now.phone?.name === phone.name) ? now : { ...now, phone }));
+      if (alive) setStage((now) => (now.at !== 'phone' || (now.phone?.step === phone.step && now.phone?.name === phone.name && now.phone?.problem === phone.problem) ? now : { ...now, phone }));
     };
     const look = async () => {
       if (busy) return;
@@ -151,7 +161,7 @@ export function useLinkedIn(first = false) {
     const stop = window.api.onPhoneProgress((step) => show({ at: 'reading', step, onPhone: true }));
     try {
       const result = await window.api.phoneRead();
-      if (!result.ok) { show({ at: 'failed', reason: result.reason === 'blocked' ? 'phone-blocked' : result.reason, onPhone: true }); return; }
+      if (!result.ok) { show({ at: 'failed', reason: result.reason === 'blocked' ? 'phone-blocked' : result.reason, onPhone: true, page: result.page }); return; }
       await understand(result.pages, mine, { partial: result.partial });
     } catch {
       show({ at: 'failed', reason: 'ai', onPhone: true });
@@ -251,6 +261,12 @@ function phoneView(flow: Flow, seen: PhoneState | null, insist: boolean): { mood
   if (seen.step === 'tools') {
     return { mood: 'thinking', title: 'Getting the phone tools ready…', body: <p className="sub">One small download from Google, about 10 MB. Only the first time.</p> };
   }
+  if (seen.step === 'ready' && seen.problem === 'locked') {
+    return { mood: 'thinking', title: `Your ${seen.name} is connected, but its screen is locked.`, body: <p className="sub">Unlock the phone. I am watching: this moves on by itself.</p> };
+  }
+  if (seen.step === 'ready' && seen.problem === 'no-linkedin') {
+    return { mood: 'thinking', title: `Your ${seen.name} is connected, but LinkedIn is not on it.`, body: <p className="sub">Install LinkedIn from the Play Store and sign in. I am watching: this moves on by itself. Or use your browser.</p> };
+  }
   if (seen.step === 'ready') {
     return {
       mood: 'happy',
@@ -346,7 +362,8 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
   }
   if (stage.at === 'failed') {
     const [title, text] = FAILS[stage.reason] ?? FAILS.ai;
-    return { mood: 'tired', title, body: <p className="sub">{text}</p> };
+    const during = stage.page && READING_WHAT[stage.page];
+    return { mood: 'tired', title, body: <><p className="sub">{text}</p>{during && <p className="meta">It happened while I was reading {during}.</p>}</> };
   }
   if (stage.at === 'done') {
     const { applications, profileViews, jobPicks = [] } = stage.linkedin;
@@ -361,7 +378,7 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
       title: 'Got it.',
       body: (
         <>
-          <p className="sub">I found {found.length ? `${found.join(', ')} and ${last}` : last}.{stage.partial && ' I could only read the top of each page.'}</p>
+          <p className="sub">I found {found.length ? `${found.join(', ')} and ${last}` : last}.{stage.partial && ' I could only read the top of each page, because this phone does not let me scroll. On a Xiaomi, Redmi or Poco phone turn on “USB debugging (Security settings)” in Developer options, then read again.'}</p>
           {stage.onPhone && <p className="meta">You can turn USB debugging off again now.</p>}
         </>
       ),
@@ -386,7 +403,7 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
 export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void): Button | null {
   const { stage } = flow;
   if (stage.at === 'intro') return { label: 'Use my phone', run: flow.startPhone };
-  if (stage.at === 'phone') return stage.phone?.step === 'ready' ? { label: 'Read my LinkedIn', run: () => void flow.readPhone() } : null;
+  if (stage.at === 'phone') return stage.phone?.step === 'ready' && !stage.phone.problem ? { label: 'Read my LinkedIn', run: () => void flow.readPhone() } : null;
   if (stage.at === 'copy' && !stage.opened) return { label: COPY[stage.page].open, run: () => void flow.openPage() };
   if (stage.at === 'failed') return { label: 'Try again', run: stage.onPhone ? flow.startPhone : flow.cancel };
   if (stage.at === 'done') return { label: 'Continue', run: () => onDone(stage.linkedin) };
@@ -430,6 +447,108 @@ function ReadFlow({ onDone, onClose }: { onDone(linkedin: LinkedIn): void; onClo
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** Text to paste on LinkedIn, with a Copy button. */
+function Paste({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [text]);
+  return (
+    <div className="guide-write">
+      <p>{text}</p>
+      <button type="button" className="btn btn-quiet btn-sm" onClick={async () => setCopied(await window.api.copyText(text).catch(() => false))}>{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
+/** One part of the profile guide: tick it when it is done, and copy the text written for it. */
+function GuideRow({ step }: { step: ProfileStep }) {
+  const { session, toggleDone } = useStore();
+  const id = profileStepId(step.part);
+  const done = step.done || session.done.includes(id);
+  return (
+    <li className="guide">
+      <label className="check">
+        <input type="checkbox" checked={done} disabled={step.done} onChange={() => toggleDone(id)} />
+        <span>{step.part}</span>
+      </label>
+      {step.done ? <p className="meta guide-more">Already on your profile.</p> : !done && (
+        <div className="guide-more">
+          <p className="sub">{step.do}</p>
+          {step.write && <Paste text={step.write} />}
+        </div>
+      )}
+    </li>
+  );
+}
+
+const peopleSearch = (words: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(words)}`;
+const companySearch = (name: string) => `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(name)}`;
+const open = (url: string) => void window.api.openUrl(url);
+
+interface Contact { who: string; why: string; links: [label: string, url: string][] }
+
+/** One kind of person or one company to add to the network, with the LinkedIn searches that find them. */
+function ContactRow({ contact }: { contact: Contact }) {
+  return (
+    <li className="applied">
+      <div>
+        <strong>{contact.who}</strong>
+        <p className="meta">{contact.why}</p>
+      </div>
+      <div className="actions">
+        {contact.links.map(([label, url]) => <button key={label} type="button" className="btn btn-quiet btn-sm" onClick={() => open(url)}>{label}</button>)}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Who to add to the network, worked out from what is known: the person's school, the companies on their job list
+ * and the AI's ideas for their field. Every button opens LinkedIn's own search, so no name is made up here.
+ */
+function Network({ data }: { data: LinkedIn }) {
+  const { session } = useStore();
+  const role = session.profile?.target_role ?? '';
+  const first = (session.profile?.name ?? data.name).split(' ')[0];
+  const school = data.school ?? '';
+  const field = data.field ?? '';
+
+  const campus: Contact[] = school ? [
+    { who: `Teachers at ${school}`, why: 'Pick professors and lecturers with a full profile and many followers. Their posts teach you, and their contacts open doors.', links: [['Find teachers', peopleSearch(`"${school}" (professor OR lecturer)`)]] },
+    { who: `Seniors from ${school}`, why: `They walked your road a few years ago${field ? ` and now work in ${field}` : ''}. Ask one how they got the first job.`, links: [['Find seniors', peopleSearch(`"${school}" ${field || role}`.trim())]] },
+    { who: `Batchmates and juniors at ${school}`, why: 'Grow together: share notes, projects and job news. Today\'s batchmate is tomorrow\'s referral.', links: [['Find batchmates', peopleSearch(`"${school}" student ${field}`.trim())]] },
+  ] : [];
+
+  // The companies with the best-fitting jobs on the list: at most five, each once.
+  const companies: Contact[] = [];
+  for (const job of session.jobs) {
+    if (companies.length === 5 || (job.fit ?? 0) < 6) break;
+    if (!job.company || companies.some((c) => c.who === job.company)) continue;
+    companies.push({
+      who: job.company,
+      why: `Hiring for ${job.title} now. Follow the page for job news, and connect with people who work there.`,
+      links: [['Company page', companySearch(job.company)], ['People there', peopleSearch(`"${job.company}"`)]],
+    });
+  }
+
+  const ideas: Contact[] = (data.follow ?? []).map((idea) => ({ who: sentence(idea.who), why: idea.why, links: [['Find on LinkedIn', peopleSearch(idea.search)]] }));
+  if (!campus.length && !companies.length && !ideas.length) return null;
+
+  const from = school ? ` from ${school}${field ? ` (${field})` : ''}` : '';
+  const aim = role ? ` I am aiming for ${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${role} role.` : '';
+  return (
+    <section>
+      <h2>Build your network</h2>
+      <p className="sub">Jobs come through people. Each button opens real people or companies on LinkedIn. Follow or connect with two or three from each row.</p>
+      {campus.length > 0 && (<><h3>From your campus</h3><ul className="rows">{campus.map((c) => <ContactRow key={c.who} contact={c} />)}</ul></>)}
+      {companies.length > 0 && (<><h3>Companies hiring people like you</h3><ul className="rows">{companies.map((c) => <ContactRow key={c.who} contact={c} />)}</ul></>)}
+      {ideas.length > 0 && (<><h3>In your field</h3><ul className="rows">{ideas.map((c) => <ContactRow key={c.who} contact={c} />)}</ul></>)}
+      <h3>What to write when you connect</h3>
+      <p className="sub">A request with a short note is accepted far more often than an empty one.</p>
+      <Paste text={`Hello, I am ${first}${from}.${aim} I would be glad to connect and learn from your posts. Thank you.`} />
+    </section>
+  );
+}
+
 export function LinkedInPage() {
   const { session, saveLinkedIn } = useStore();
   const [reading, setReading] = useState(false);
@@ -444,6 +563,8 @@ export function LinkedInPage() {
     );
   }
 
+  const steps = data.profileSteps ?? [];
+  const stepsDone = steps.filter((step) => step.done || session.done.includes(profileStepId(step.part))).length;
   const closed = data.applications.filter((a) => /reject|not selected|closed|no longer/i.test(a.status)).length;
   const facts: [string, string][] = [
     ['Profile views, last 7 days', data.profileViews === null ? 'Not shown' : String(data.profileViews)],
@@ -461,14 +582,27 @@ export function LinkedInPage() {
         {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="num">{value}</dd></div>)}
       </dl>
 
-      {data.tips.length > 0 && (
+      {steps.length > 0 && (
+        <section>
+          <div className="section-head">
+            <h2>Organize your profile</h2>
+            <span className="sub"><strong className="num">{stepsDone} of {steps.length}</strong> done</span>
+          </div>
+          <p className="sub">Fill these parts in this order. Tick each one when it is on your LinkedIn. I remind you of the next one every day.</p>
+          <ul className="rows">{steps.map((step) => <GuideRow key={step.part} step={step} />)}</ul>
+        </section>
+      )}
+
+      <Network data={data} />
+
+      {steps.length === 0 && data.tips.length > 0 && (
         <section>
           <h2>Do these first</h2>
           <ol className="steps">{data.tips.map((tip) => <li key={tip}>{tip}</li>)}</ol>
         </section>
       )}
 
-      {data.missing.length > 0 && (
+      {steps.length === 0 && data.missing.length > 0 && (
         <section>
           <h2>Missing on your profile</h2>
           <ul className="tags">{data.missing.map((part) => <li key={part}>{sentence(part)}</li>)}</ul>

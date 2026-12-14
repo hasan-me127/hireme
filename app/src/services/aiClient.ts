@@ -67,6 +67,9 @@ export interface LinkedIn {
   readAt: string;
   name: string;
   location: string;
+  /** Their latest school and their field, for finding teachers, seniors and juniors. Missing in older reads. */
+  school?: string;
+  field?: string;
   status: string;
   currentRole: string;
   experienceYears: number | null;
@@ -81,16 +84,25 @@ export interface LinkedIn {
   applications: { title: string; company: string; when: string; status: string }[];
   /** Jobs LinkedIn itself picks for the person. Missing in reads saved before this was added. */
   jobPicks?: { title: string; company: string; location: string }[];
+  /** How to organize the profile, and who to follow. Missing in reads saved before these were added. */
+  profileSteps?: ProfileStep[];
+  follow?: FollowIdea[];
   tips: string[];
 }
+
+/** One part of the LinkedIn profile, in the order to fill them in. `write` is text the person can paste. */
+export interface ProfileStep { part: string; done: boolean; do: string; write: string }
+/** A kind of person worth following. No names: `search` opens LinkedIn's own list of real people. */
+export interface FollowIdea { who: string; why: string; search: string }
 
 export interface LinkedInPages { profile: string[]; applied: string[]; archived: string[]; picks: string[] }
 export type LinkedInRead = { ok: true; pages: LinkedInPages } | { ok: false; reason: 'closed' | 'blocked' | 'busy' };
 
 /** What the app sees on the USB cable. `guide` says which phone maker's settings steps fit. */
 export type PhoneGuide = 'xiaomi' | 'samsung' | 'oppo' | 'vivo' | 'other';
-export interface PhoneState { step: 'tools' | 'no-phone' | 'iphone' | 'debug-off' | 'allow' | 'ready'; name?: string; brand?: string; guide?: PhoneGuide }
-export type PhoneRead = { ok: true; partial: boolean; pages: LinkedInPages } | { ok: false; reason: 'gone' | 'no-linkedin' | 'locked' | 'blocked' | 'signed-out' };
+export interface PhoneState { step: 'tools' | 'no-phone' | 'iphone' | 'debug-off' | 'allow' | 'ready'; name?: string; brand?: string; guide?: PhoneGuide; problem?: 'locked' | 'no-linkedin' }
+export type PhoneRead = { ok: true; partial: boolean; pages: LinkedInPages }
+  | { ok: false; reason: 'gone' | 'no-linkedin' | 'locked' | 'asleep' | 'other-app' | 'chooser' | 'cannot-read' | 'blocked' | 'signed-out'; page?: string };
 
 export interface Session {
   profile: Profile | null;
@@ -108,10 +120,12 @@ type Reply<T> = ({ ok: true } & T) | { ok: false; message: string };
 declare global {
   interface Window {
     api: {
-      load(): Promise<{ aiReady: boolean; ownKey: boolean; autoSearch: boolean; session: Partial<Session> | null }>;
+      load(): Promise<{ aiReady: boolean; ownKey: boolean; autoSearch: boolean; remind: boolean; autoStart: boolean; sounds: boolean; session: Partial<Session> | null }>;
       saveSession(session: Session): Promise<boolean>;
       resetSession(): Promise<boolean>;
-      setSettings(patch: { autoSearch?: boolean }): Promise<boolean>;
+      setSettings(patch: { autoSearch?: boolean; remind?: boolean; autoStart?: boolean; sounds?: boolean }): Promise<boolean>;
+      remind(day: string, note: { title: string; body: string }): Promise<boolean>;
+      copyText(text: string): Promise<boolean>;
       connect(key: string): Promise<Reply<object>>;
       chat(request: { system: string; user: string; temperature: number }): Promise<Reply<{ text: string }>>;
       searchBoards(role: string, where: string): Promise<{ ok: boolean; jobs: Job[] }>;
@@ -148,6 +162,7 @@ function parseJson<T>(text: string): T {
 }
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
+const rows = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
 
 /** A few plain lines about the LinkedIn read, added to other prompts so the advice fits this person. */
 function linkedInNotes(linkedin: LinkedIn | null): string {
@@ -161,6 +176,7 @@ Skills listed: ${linkedin.skills.join(', ') || 'none'}
 Experience listed: ${linkedin.experience.join('; ') || 'none'}
 Profile views in the last 7 days: ${linkedin.profileViews ?? 'unknown'}
 Search appearances: ${linkedin.searchAppearances ?? 'unknown'}
+School: ${linkedin.school || 'not shown'}
 Missing on the profile: ${linkedin.missing.join(', ') || 'nothing noted'}
 Jobs already applied to: ${applied || 'none found'}
 `;
@@ -196,16 +212,22 @@ Return this JSON only:
   "skills": ["skills listed on the profile"],
   "experience": ["Role at Company (dates)"],
   "education": "school and field, or empty",
+  "school": "the name of their latest school or university only, as written, or empty",
+  "field": "their field of study or work in 1 to 3 words, or empty",
   "profile_views": 0,
   "search_appearances": 0,
   "missing": ["parts LinkedIn shows as empty or asks them to add, e.g. profile photo, about, experience, skills"],
   "applications": [{"title": "job title", "company": "company", "when": "as written, e.g. Applied 3d ago", "status": "applied, viewed, interview, rejected or closed"}],
   "job_picks": [{"title": "job title", "company": "company", "location": "place as written, with (Remote), (Hybrid) or (On-site) when shown"}],
-  "tips": ["3 to 5 short plain tips, said to the person as 'you', each tied to something seen on these pages, most useful first"]
+  "tips": ["3 to 5 short plain tips, said to the person as 'you', each tied to something seen on these pages, most useful first"],
+  "profile_steps": [{"part": "Photo", "done": false, "do": "what to do for this part, one or two plain sentences said to the person as 'you'", "write": "text they can paste, or empty"}],
+  "follow": [{"who": "a kind of person worth following, fitted to their field and city", "why": "one short reason, said as 'you'", "search": "2 to 4 plain words for LinkedIn's people search"}]
 }
 "experience_years" is their total years of paid work, counted from the dates under Experience; use null when no work dates are shown.
 "job_picks" has one row for every job card under JOBS LINKEDIN PICKS FOR THEM, in page order, at most 25. A card is a job title followed by its company and place. Never put the jobs they applied to in it.
 Text read from a phone shows the same card again where screens overlap: list each application and each job pick once.
+"profile_steps" has exactly these parts in this order: Photo, Headline, About, Experience, Education, Skills, Open to work, Profile address. "done" is true only when the pages show that part is filled in well; a prompt from LinkedIn such as "Add ..." means it is not, and a headline LinkedIn made by itself ("Student at ...", "--") is not done. "do" fits this person and what the pages show. "write" is text they can paste: for Headline one line under 120 characters, for About 3 or 4 short sentences, for Skills 8 skills with commas between them, for Experience one or two lines for one entry. Build it from what the pages show and put [square brackets] around anything they must fill in themselves. Never invent an employer, a degree, a number or a date. Leave "write" empty for Photo, Education, Open to work and Profile address.
+"follow" has 5 rows. Never name a real person: describe the kind of person, such as senior people in their field in their city, recruiters who hire for their kind of job, or founders of companies they could join.
 Use null for a number that is not on the pages. Use an empty list when nothing is listed.`,
     0.2,
   );
@@ -224,6 +246,8 @@ Use null for a number that is not on the pages. Use an empty list when nothing i
     skills: list(ai.skills),
     experience: list(ai.experience),
     education: String(ai.education || ''),
+    school: String(ai.school || '').trim(),
+    field: String(ai.field || '').trim(),
     profileViews: count(ai.profile_views),
     searchAppearances: count(ai.search_appearances),
     missing: list(ai.missing),
@@ -235,6 +259,8 @@ Use null for a number that is not on the pages. Use an empty list when nothing i
       const row = p as Record<string, unknown>;
       return { title: String(row.title || '').trim(), company: String(row.company || '').trim(), location: String(row.location || '').trim() };
     }).filter((p) => p.title).slice(0, 25),
+    profileSteps: rows(ai.profile_steps).map((r) => ({ part: String(r.part || '').trim(), done: r.done === true, do: String(r.do || '').trim(), write: String(r.write || '').trim() })).filter((s) => s.part && (s.do || s.done)),
+    follow: rows(ai.follow).map((r) => ({ who: String(r.who || '').trim(), why: String(r.why || '').trim(), search: String(r.search || '').trim() })).filter((f) => f.who && f.search).slice(0, 6),
     tips: list(ai.tips),
   };
 }
@@ -302,6 +328,16 @@ Return this JSON only:
   };
 }
 
+/**
+ * True for someone at the very start: a student, or a profile with no work and no skills on it yet.
+ * They have not chosen a path, so jobs are shown as possibilities, not as best fits.
+ */
+export function isEarly(profile: Profile | null, linkedin: LinkedIn | null): boolean {
+  if (!profile) return false;
+  if (linkedin?.status === 'Student') return true;
+  return profile.experience_years === 0 && (linkedin ? linkedin.skills.length === 0 && linkedin.experience.length === 0 : profile.readiness_score <= 3);
+}
+
 const BATCH = 25;
 
 /** Rates every job and puts the best fits first. Long lists go to the AI in batches, because it drops rows from one long answer. */
@@ -327,7 +363,7 @@ Work type: ${profile.work_preference}
 Lives in: Bangladesh
 Wants to work in: ${profile.location_preference.join(', ')}
 ${linkedInNotes(linkedin)}
-Rate how well each of these jobs fits this candidate. A remote job open only to people in other countries gets a low fit, and the reason says so.${linkedin?.applications.length ? ' A job they already applied to gets a low fit, and the reason says so.' : ''}
+${isEarly(profile, linkedin) ? 'They are at the very start (a student or an almost empty profile) and have not chosen a path yet. Do not judge which job fits best. Rate how reachable each job is for them within about a year, and in "why" name the one or two things the job asks for that they should build.' : 'Rate how well each of these jobs fits this candidate.'} A remote job open only to people in other countries gets a low fit, and the reason says so.${linkedin?.applications.length ? ' A job they already applied to gets a low fit, and the reason says so.' : ''}
 Return a JSON array with exactly ${jobs.length} objects, one for every job number below. Leave none out:
 [{"n": 3, "fit": 9, "why": "one short plain sentence on why it fits or not, said to the candidate as 'you'"}]
 "n" is the job number below, "fit" is 1 to 10.
@@ -387,6 +423,7 @@ export async function buildRoadmap(profile: Profile, topJob: Job | undefined, li
   const text = await ask(
     'You are a career coach AI. Return only valid JSON.',
     `Create a detailed, actionable 90-day roadmap to make this person job-ready.
+Include networking on LinkedIn among the tasks: following teachers and seniors from their own school, connecting with people at companies that hire for the target role, and following those companies for job news.
 
 CANDIDATE:
 Name: ${profile.name}

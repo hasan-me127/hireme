@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, safeStorage, nativeTheme, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, nativeTheme, net, Notification, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -51,6 +51,36 @@ async function readKey() {
   } catch {
     return '';
   }
+}
+
+// ── Opening with the computer ────────────────────────────────
+/** Makes the computer open (or stop opening) the app at sign-in. Only for the installed program, never a test or developer run. */
+function applyAutoStart(on) {
+  if (!app.isPackaged || process.argv.some((arg) => arg.startsWith('--user-data-dir'))) return;
+  if (process.platform === 'linux') {
+    const program = process.env.APPIMAGE; // the AppImage file the person started
+    if (!program) return;
+    const file = path.join(app.getPath('appData'), 'autostart', 'landit.desktop');
+    if (!on) { fs.rmSync(file, { force: true }); return; }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nComment=Your daily job task\nExec="${program}"\nX-GNOME-Autostart-enabled=true\n`);
+    return;
+  }
+  // On Windows the no-install program runs from a temporary copy, so point at the file the person really has.
+  app.setLoginItemSettings({ openAtLogin: on, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath });
+}
+
+// ── The daily reminder: one notice a day with today's task ───
+function remind(day, note) {
+  if (settings().lastReminderDay === day || !Notification.isSupported()) return false;
+  saveSettings({ lastReminderDay: day });
+  const notice = new Notification({ title: String(note?.title || APP_NAME).slice(0, 80), body: String(note?.body || '').slice(0, 240), icon: path.join(__dirname, '..', 'assets', 'icon.png') });
+  notice.on('click', () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  });
+  notice.show();
+  return true;
 }
 
 // ── Network calls live here so the page never needs the key ──
@@ -296,6 +326,9 @@ ipcMain.handle('store:load', async () => {
     aiReady: ownKey || Boolean(RELAY),
     ownKey,
     autoSearch: s.autoSearch !== false,
+    remind: s.remind !== false,
+    autoStart: s.autoStart !== false,
+    sounds: s.sounds !== false,
     session: readJson(dataFile('session.json'), null),
   };
 });
@@ -303,15 +336,21 @@ ipcMain.handle('store:saveSession', (_e, session) => { writeJson(dataFile('sessi
 ipcMain.handle('store:resetSession', () => { fs.rmSync(dataFile('session.json'), { force: true }); return true; });
 ipcMain.handle('settings:set', (_e, patch) => {
   const allowed = {};
-  if (typeof patch?.autoSearch === 'boolean') allowed.autoSearch = patch.autoSearch;
+  for (const name of ['autoSearch', 'remind', 'autoStart', 'sounds']) {
+    if (typeof patch?.[name] === 'boolean') allowed[name] = patch[name];
+  }
   saveSettings(allowed);
+  if ('autoStart' in allowed) applyAutoStart(allowed.autoStart);
   return true;
 });
+ipcMain.handle('reminder:show', (_e, day, note) => remind(String(day || ''), note));
 ipcMain.handle('ai:connect', (_e, key) => connect(key));
 ipcMain.handle('ai:chat', (_e, request) => chat(request));
 ipcMain.handle('boards:search', (_e, role, where) => searchBoards(String(role || ''), String(where || '')));
 ipcMain.handle('letter:save', (_e, letter) => saveLetter(letter));
 ipcMain.handle('open:url', (_e, url) => openExternal(url));
+// Copy buttons go through here: the page's own clipboard call fails when the window is not in front.
+ipcMain.handle('copy:text', async (_e, text) => { await clipboard.writeText(String(text || '')); return true; });
 ipcMain.handle('open:letters', () => {
   const dir = dataFile('cover_letters');
   fs.mkdirSync(dir, { recursive: true });
@@ -355,7 +394,10 @@ if (!app.requestSingleInstanceLock()) {
     const [win] = BrowserWindow.getAllWindows();
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    applyAutoStart(settings().autoStart !== false);
+    createWindow();
+  });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }

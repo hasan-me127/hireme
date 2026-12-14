@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SEARCH_EVERY_HOURS, useStore } from '../App';
+import { speak } from '../services/sound';
 import './Setup.css';
 
 const KEY_SITE = 'https://open.bigmodel.cn';
@@ -48,7 +49,7 @@ export function KeyForm({ onConnected }: { onConnected(): void }) {
 }
 
 export function Settings() {
-  const { settings, setAutoSearch, startOver } = useStore();
+  const { settings, setAutoSearch, setOption, startOver } = useStore();
   const [changingKey, setChangingKey] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [linkedIn, setLinkedIn] = useState(false);
@@ -77,6 +78,33 @@ export function Settings() {
             <p className="sub">Every {SEARCH_EVERY_HOURS} hours while the app is open.</p>
           </div>
           <input id="auto" type="checkbox" className="switch" checked={settings.autoSearch} onChange={(e) => setAutoSearch(e.target.checked)} />
+        </li>
+
+        <li>
+          <div>
+            <h2><label htmlFor="remind">Daily reminder</label></h2>
+            <p className="sub">Once a day I show your task for the day: the next part of your LinkedIn profile, then your plan.</p>
+          </div>
+          <input id="remind" type="checkbox" className="switch" checked={settings.remind} onChange={(e) => setOption('remind', e.target.checked)} />
+        </li>
+
+        <li>
+          <div>
+            <h2><label htmlFor="autostart">Open with the computer</label></h2>
+            <p className="sub">Landit opens when you turn the computer on, so the reminder comes every day.</p>
+          </div>
+          <input id="autostart" type="checkbox" className="switch" checked={settings.autoStart} onChange={(e) => setOption('autoStart', e.target.checked)} />
+        </li>
+
+        <li>
+          <div>
+            <h2><label htmlFor="sounds">Sounds</label></h2>
+            <p className="sub">I say a few short things out loud: when I find jobs, when a search takes long, and what I think of your LinkedIn profile.</p>
+          </div>
+          <div className="actions">
+            {settings.sounds && <button type="button" className="btn btn-quiet btn-sm" onClick={() => speak('found')}>Hear it</button>}
+            <input id="sounds" type="checkbox" className="switch" checked={settings.sounds} onChange={(e) => setOption('sounds', e.target.checked)} />
+          </div>
         </li>
 
         <li>

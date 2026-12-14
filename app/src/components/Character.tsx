@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { soundFor } from '../services/sound';
 import './Character.css';
 
 export type Mood = 'idle' | 'looking' | 'scrolling' | 'running' | 'thinking' | 'typing' | 'tired' | 'happy' | 'celebrating';
@@ -446,7 +447,10 @@ export function Character({ mood }: { mood: Mood }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { rigRef.current?.setMood(mood); }, [mood]);
+  useEffect(() => {
+    rigRef.current?.setMood(mood);
+    soundFor(mood);
+  }, [mood]);
 
   const gx = ORIGIN.x;
   const gy = ORIGIN.y;

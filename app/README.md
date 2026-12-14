@@ -93,5 +93,7 @@ It is a small jointed figure drawn in SVG and moved by code in `src/components/C
   Jobicy, Remotive and Himalayas are named and linked: each job row names its board and opens the board's own page.
 - `electron/phone.js`: the phone way. It finds adb (or downloads it), tells apart no phone, an iPhone, USB debugging off, waiting for Allow and ready, and reads LinkedIn's screen text with `uiautomator`.
 - `electron/linkedin.js`: the browser way and the sign-in window. The clipboard is looked at only while a copy is expected. The in-app sign-in is kept apart from the app's own pages.
+- `src/services/sound.ts` and `assets/voice/`: the helper's spoken lines (11 small files) and when each is said.
+- `src/services/today.ts`: the task of the day, which the daily reminder shows.
 - `src/`: the screens (React + TypeScript). `styles/globals.css` holds the colours, type and button rules.
 - Saved data: profile, jobs and plan in `session.json`, letters as text files in `cover_letters/`, both in the app's user data folder.

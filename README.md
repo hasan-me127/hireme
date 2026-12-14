@@ -11,6 +11,9 @@ You answer no questions. Landit reads your LinkedIn, works out the job you want,
 - gives every job a fit score from 1 to 10 and says why
 - writes a cover letter for any job you pick
 - plans your next 90 days if you are not ready yet
+- shows how to organize your LinkedIn profile, part by part, with text you can paste
+- helps you build a network: teachers, seniors and batchmates from your own university, and people at companies that are hiring
+- reminds you of one small task every day
 - searches again every 6 hours while it is open
 
 No account. No API key. Nothing to pay.
@@ -72,7 +75,9 @@ After that it keeps a list of jobs with the best fits first, writes letters when
 
 ## Good to know
 
-- You need a LinkedIn profile. Without one Landit has nothing to read.
+- You need a LinkedIn profile. Without one Landit has nothing to read. A new, almost empty profile is fine: Landit then shows jobs as possibilities, not as a choice you must make, and starts with your profile.
+- Landit opens when you turn the computer on, so the daily reminder can come. It also says a few short things out loud. Both can be turned off in Settings.
+- For networking Landit never makes up names. Each button opens LinkedIn's own search for real people or companies.
 - The free AI is shared by everyone. Each computer gets 60 uses a day, and one search uses 3. When the limit is reached it works again the next day. You can also add your own key in Settings.
 - Job boards: [bdjobs.com](https://bdjobs.com), [Jobicy](https://jobicy.com), [Remotive](https://remotive.com) and [Himalayas](https://himalayas.app). Every job row names its board and opens the board's own page. bdjobs.com has no public API, so Landit uses the address the bdjobs website itself uses. It can stop working if bdjobs changes it.
 - LinkedIn does not let apps fetch its jobs from the internet. So Landit reads your job picks from your own phone or from the page you copy, and a LinkedIn job row opens a LinkedIn search for that job, not the job itself.
@@ -97,3 +102,5 @@ More in [app/README.md](app/README.md).
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+The helper's voice lines in `app/assets/voice` were made with the open [Piper](https://github.com/OHF-Voice/piper1-gpl) speech tool and its "joe" voice, whose recordings are CC0.

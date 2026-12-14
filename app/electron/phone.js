@@ -15,7 +15,7 @@ const PAGES = [
   ['profile', `${SITE}/in/me/`, 10, false],
   ['applied', `${SITE}/my-items/saved-jobs/?cardType=APPLIED`, 4, true],
   ['archived', `${SITE}/my-items/saved-jobs/?cardType=ARCHIVED`, 3, true],
-  ['picks', `${SITE}/jobs/collections/recommended/`, 6, true],
+  ['picks', `${SITE}/jobs/`, 6, true], // the Jobs tab; the web link to the picks list opens an empty screen in the app
 ];
 const NEXT_SCREEN = '(next screen; it overlaps the one before)';
 const TOOLS_URL = 'https://dl.google.com/android/repository/platform-tools-latest-';
@@ -188,7 +188,9 @@ async function phoneState() {
   if (ready) {
     const brand = await prop(adb, ready.serial, 'ro.product.brand');
     const name = (await prop(adb, ready.serial, 'ro.product.marketname')) || (await prop(adb, ready.serial, 'ro.product.model')) || 'phone';
-    return { step: 'ready', name, guide: guideFor(brand) };
+    const shell = (command) => run(adb, ['-s', ready.serial, 'shell', command], 8000);
+    const problem = !(await shell(`pm list packages ${LINKEDIN}`)).out.includes(LINKEDIN) ? 'no-linkedin' : LOCKED.test((await shell('dumpsys window')).out) ? 'locked' : undefined;
+    return { step: 'ready', name, guide: guideFor(brand), problem };
   }
   if (devices.some((d) => d.state === 'unauthorized')) return { step: 'allow' };
   const seen = await usbPhones();
@@ -199,6 +201,19 @@ async function phoneState() {
 }
 
 // ── Reading LinkedIn off the phone's screen ──
+const LOCKED = /mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true/;
+
+/** What is in the way right now, by name, or null when LinkedIn is in front on an unlocked screen. */
+async function trouble(adb, serial) {
+  if (!(await adbDevices(adb)).some((d) => d.serial === serial && d.state === 'device')) return 'gone';
+  const shell = (command) => run(adb, ['-s', serial, 'shell', command], 10000);
+  if (!(await shell('dumpsys power')).out.includes('mWakefulness=Awake')) return 'asleep';
+  if (LOCKED.test((await shell('dumpsys window')).out)) return 'locked';
+  const front = /(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:][^\n]*? ([\w.]+)\/([\w.$]+)/.exec((await shell('dumpsys activity activities')).out);
+  if (!front || front[1] === LINKEDIN) return null;
+  return front[1] === 'android' || /resolver|chooser/i.test(front[2]) ? 'chooser' : 'other-app';
+}
+
 const decode = (text) => text
   .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
   .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -223,14 +238,18 @@ async function screenText(adb, serial, keepRepeats) {
       last = value || last;
     }
   }
-  return { lines, width: size ? Number(size[1]) : 1080, height: size ? Number(size[2]) : 1920 };
+  return { lines, readable: r.out.includes('<hierarchy'), width: size ? Number(size[1]) : 1080, height: size ? Number(size[2]) : 1920 };
 }
 
 async function readPage(adb, serial, url, maxScrolls, canScroll, list) {
   const shell = (command, timeout) => run(adb, ['-s', serial, 'shell', command], timeout);
   await shell(`am start -a android.intent.action.VIEW -d '${url}' -p ${LINKEDIN}`);
   await wait(6000);
+  // Say exactly what is in the way: a locked or dark screen, another app in front, a pulled cable.
+  const wrong = await trouble(adb, serial);
+  if (wrong) return { wrong };
   let screen = await screenText(adb, serial, list);
+  if (!screen.readable) return { wrong: 'cannot-read' };
   const lines = [...screen.lines];
   const seen = new Set(lines);
   let quiet = 0;
@@ -248,7 +267,9 @@ async function readPage(adb, serial, url, maxScrolls, canScroll, list) {
     lines.push(...(list ? [NEXT_SCREEN, ...screen.lines] : fresh));
     screen.lines.forEach((line) => seen.add(line));
   }
-  return lines;
+  // The screen can lock or the cable can come out in the middle of a page.
+  const after = await trouble(adb, serial);
+  return after ? { wrong: after } : { lines };
 }
 
 async function readLinkedIn(report) {
@@ -263,9 +284,7 @@ async function readLinkedIn(report) {
     await shell('input keyevent KEYCODE_WAKEUP');
     await wait(1200);
   }
-  if (/mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true/.test((await shell('dumpsys window')).out)) {
-    return { ok: false, reason: 'locked' };
-  }
+  if (LOCKED.test((await shell('dumpsys window')).out)) return { ok: false, reason: 'locked' };
   // Xiaomi phones block swipes until a second switch in Developer options is on.
   const xiaomi = guideFor(await prop(adb, serial, 'ro.product.brand')) === 'xiaomi';
   const canScroll = !xiaomi || (await prop(adb, serial, 'persist.security.adbinput')) === '1';
@@ -273,10 +292,12 @@ async function readLinkedIn(report) {
   const pages = {};
   for (const [name, url, swipes, list] of PAGES) {
     report(name);
-    pages[name] = await readPage(adb, serial, url, swipes, canScroll, list);
+    const page = await readPage(adb, serial, url, swipes, canScroll, list);
+    if (page.wrong) return { ok: false, reason: page.wrong, page: name };
+    pages[name] = page.lines;
     if (name !== 'profile') continue;
-    if (!pages.profile.length) return { ok: false, reason: 'blocked' };
-    if (pages.profile.some((line) => /^(sign in|join now|join linkedin)$/i.test(line))) return { ok: false, reason: 'signed-out' };
+    if (!pages.profile.length) return { ok: false, reason: 'blocked', page: name };
+    if (pages.profile.some((line) => /^(sign in|join now|join linkedin)$/i.test(line))) return { ok: false, reason: 'signed-out', page: name };
   }
 
   if (canScroll) await shell('input keyevent KEYCODE_HOME');

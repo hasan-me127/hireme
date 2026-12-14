@@ -4,8 +4,9 @@ import { JobRow } from './JobCard';
 import { LinkedInPage } from './LinkedIn';
 import { Settings } from './Setup';
 import { Brand, SEARCH_EVERY_HOURS, useStore, type View } from '../App';
-import type { Period } from '../services/aiClient';
+import { isEarly, type Period } from '../services/aiClient';
 import { ago } from '../services/jobSearch';
+import { profileStepId } from '../services/today';
 import './Dashboard.css';
 
 const STRONG_FIT = 8;
@@ -80,6 +81,7 @@ function Helper() {
   else when = `Last search ${ago(session.lastSearchAt)}. ${settings.autoSearch ? `Next one in about ${hoursLeft} h.` : 'Auto search is off.'}`;
 
   const strong = session.jobs.filter((job) => (job.fit ?? 0) >= STRONG_FIT).length;
+  const early = isEarly(session.profile, session.linkedin);
   return (
     <aside className="helper" aria-label="Your helper">
       <div className="stage"><Character mood={mood} /></div>
@@ -90,7 +92,7 @@ function Helper() {
       </button>
       <dl className="facts">
         <div><dt>Jobs found</dt><dd className="num">{session.jobs.length}</dd></div>
-        <div><dt>Strong fits</dt><dd className="num">{strong}</dd></div>
+        <div><dt>{early ? 'Within reach' : 'Strong fits'}</dt><dd className="num">{strong}</dd></div>
         <div><dt>Letters written</dt><dd className="num">{session.letters.length}</dd></div>
         <div><dt>Readiness</dt><dd className="num">{session.profile?.readiness_score ?? 0}/10</dd></div>
       </dl>
@@ -126,8 +128,11 @@ function Today() {
   const hello = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening';
   const top = session.jobs.slice(0, 4);
   const wins = session.roadmap?.quick_wins ?? [];
+  const steps = session.linkedin?.profileSteps ?? [];
+  const nextStep = steps.find((step) => !step.done && !session.done.includes(profileStepId(step.part)));
 
   const hired = session.status === 'hired';
+  const early = isEarly(session.profile, session.linkedin);
 
   return (
     <div className="view">
@@ -135,13 +140,24 @@ function Today() {
       <p className="sub lead">
         {hired ? 'The search is paused. Your jobs, letters and plan are still here.'
           : busy === 'search' ? 'I am out looking. Results in a moment.'
+          : session.jobs.length && early ? `${session.jobs.length} possible jobs to look at. You are at the start, so you do not have to choose yet.`
           : session.jobs.length ? `${session.jobs.length} jobs on your list for ${session.profile?.target_role}.`
           : 'No jobs on your list yet.'}
       </p>
 
+      {nextStep && !hired && (
+        <section>
+          <div className="section-head">
+            <h2>Your LinkedIn task for today</h2>
+            <button type="button" className="link" onClick={() => go('linkedin')}>Whole profile guide</button>
+          </div>
+          <ul className="rows"><Check id={profileStepId(nextStep.part)}><strong>{nextStep.part}.</strong> {nextStep.do}</Check></ul>
+        </section>
+      )}
+
       <section>
         <div className="section-head">
-          <h2>Best fits</h2>
+          <h2>{early ? 'Possible job opportunities' : 'Best fits'}</h2>
           {session.jobs.length > top.length && <button type="button" className="link" onClick={() => go('jobs')}>All {session.jobs.length} jobs</button>}
         </div>
         {top.length ? <ul className="rows">{top.map((job) => <JobRow key={job.id} job={job} />)}</ul>
@@ -176,7 +192,8 @@ function Jobs() {
     <div className="view">
       <h1>Jobs</h1>
       <p className="sub lead">
-        {session.jobs.length} found in Bangladesh and worldwide{session.lastSearchAt ? `, searched ${ago(session.lastSearchAt)}` : ''}. Best fit first.
+        {session.jobs.length} found in Bangladesh and worldwide{session.lastSearchAt ? `, searched ${ago(session.lastSearchAt)}` : ''}.{' '}
+        {isEarly(session.profile, session.linkedin) ? 'These are possibilities, not a choice you must make now. The easiest to reach come first.' : 'Best fit first.'}
       </p>
       {session.jobs.length ? <ul className="rows">{session.jobs.map((job) => <JobRow key={job.id} job={job} />)}</ul>
         : busy === 'search' ? <Empty title="Looking…">I am running through job boards in Bangladesh and abroad.</Empty>
@@ -200,14 +217,7 @@ function Letters() {
     );
   }
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(letter.text);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
+  const copy = async () => setCopied(await window.api.copyText(letter.text).catch(() => false));
 
   return (
     <div className="view">
@@ -294,7 +304,7 @@ function Profile() {
   const profile = session.profile;
   if (!profile) return null;
   const rows: [string, string][] = [
-    ['Aiming for', profile.target_role],
+    [isEarly(profile, session.linkedin) ? 'A possible goal' : 'Aiming for', profile.target_role],
     ['Now', profile.current_role],
     ['Experience', `${profile.experience_years} ${profile.experience_years === 1 ? 'year' : 'years'}`],
     ['Education', profile.education],

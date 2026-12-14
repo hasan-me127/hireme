@@ -3,8 +3,10 @@ import type { Mood } from './components/Character';
 import logo from '../assets/icon.svg';
 import { Onboarding } from './components/Questionnaire';
 import { Shell } from './components/Dashboard';
-import { buildProfile, buildRoadmap, writeLetter, type Job, type LinkedIn, type Session } from './services/aiClient';
+import { buildProfile, buildRoadmap, isEarly, writeLetter, type Job, type LinkedIn, type Session } from './services/aiClient';
 import { findJobs } from './services/jobSearch';
+import { setSounds, speak } from './services/sound';
+import { dayKey, todayTask } from './services/today';
 import './App.css';
 
 export const APP_NAME = 'Landit';
@@ -14,7 +16,8 @@ const RETRY_AFTER_MS = 15 * 60 * 1000;
 export type View = 'today' | 'jobs' | 'letters' | 'plan' | 'linkedin' | 'profile' | 'settings';
 export type Busy = null | 'profile' | 'search' | 'letter' | 'plan';
 
-interface Settings { aiReady: boolean; ownKey: boolean; autoSearch: boolean }
+interface Settings { aiReady: boolean; ownKey: boolean; autoSearch: boolean; remind: boolean; autoStart: boolean; sounds: boolean }
+export type Option = 'remind' | 'autoStart' | 'sounds';
 
 interface Store {
   settings: Settings;
@@ -29,6 +32,7 @@ interface Store {
   openLetter(jobId: string): void;
   connect(key: string): Promise<string | null>;
   setAutoSearch(on: boolean): void;
+  setOption(name: Option, on: boolean): void;
   finishOnboarding(linkedin: LinkedIn): Promise<boolean>;
   saveLinkedIn(linkedin: LinkedIn): void;
   tell(mood: Mood, line: string, after?: string): void;
@@ -60,7 +64,7 @@ export const useStore = () => useContext(StoreContext);
 
 export function App() {
   const [ready, setReady] = useState(false);
-  const [settings, setSettings] = useState<Settings>({ aiReady: false, ownKey: false, autoSearch: true });
+  const [settings, setSettings] = useState<Settings>({ aiReady: false, ownKey: false, autoSearch: true, remind: true, autoStart: true, sounds: true });
   const [session, setSession] = useState<Session>(EMPTY);
   const [buddy, setBuddy] = useState<{ mood: Mood; line: string }>({ mood: 'idle', line: '' });
   const [busy, setBusyState] = useState<Busy>(null);
@@ -91,7 +95,8 @@ export function App() {
 
   useEffect(() => {
     void window.api.load().then((saved) => {
-      setSettings({ aiReady: saved.aiReady, ownKey: saved.ownKey, autoSearch: saved.autoSearch });
+      setSounds(saved.sounds);
+      setSettings({ aiReady: saved.aiReady, ownKey: saved.ownKey, autoSearch: saved.autoSearch, remind: saved.remind, autoStart: saved.autoStart, sounds: saved.sounds });
       if (saved.session) {
         sessionRef.current = { ...EMPTY, ...saved.session };
         setSession(sessionRef.current);
@@ -112,7 +117,9 @@ export function App() {
       const jobs = await findJobs(profile, sessionRef.current.linkedin, (count) => say('thinking', `Reading ${count} job ads for you…`));
       update({ jobs, lastSearchAt: new Date().toISOString() });
       const strong = jobs.filter((job) => (job.fit ?? 0) >= 8).length;
+      speak(!jobs.length ? 'nothing' : isEarly(profile, sessionRef.current.linkedin) ? 'foundEarly' : 'found');
       if (!jobs.length) say('tired', `Nothing for “${profile.target_role}” right now.`, `I'll look again in ${SEARCH_EVERY_HOURS} hours.`);
+      else if (isEarly(profile, sessionRef.current.linkedin)) say('happy', `Found ${jobs.length} possible jobs.`, 'See what they ask for. You do not have to choose yet.');
       else if (strong) say('happy', `Found ${jobs.length} jobs. ${strong} ${strong === 1 ? 'looks' : 'look'} right for you.`, 'Pick one and I will write the letter.');
       else say('happy', `Found ${jobs.length} jobs. No perfect fit yet.`, `I'll look again in ${SEARCH_EVERY_HOURS} hours.`);
     } catch (e) {
@@ -129,7 +136,8 @@ export function App() {
     setBusy('plan');
     say('thinking', 'Working out your next 90 days…');
     try {
-      update({ roadmap: await buildRoadmap(profile, jobs[0], linkedin), done: [] });
+      // A new plan has new tasks, so its ticks start again. Ticks of the profile guide stay.
+      update({ roadmap: await buildRoadmap(profile, jobs[0], linkedin), done: sessionRef.current.done.filter((key) => key.startsWith('profile:')) });
       say('happy', 'Your 90-day plan is ready.', 'Start with the three quick wins.');
     } catch (e) {
       say('tired', trouble(e, "I couldn't finish the plan."), 'Try again from the Plan page.');
@@ -151,6 +159,7 @@ export function App() {
       update({ letters: [letter, ...sessionRef.current.letters.filter((l) => l.jobId !== job.id)] });
       setLetterId(job.id);
       setView('letters');
+      speak('letter');
       say('happy', `The letter for ${job.company} is ready.`, 'Read it once before you send it.');
     } catch (e) {
       say('tired', trouble(e, `I couldn't finish the letter for ${job.company}.`), 'Try again in a minute.');
@@ -194,6 +203,23 @@ export function App() {
     return () => { window.clearTimeout(first); window.clearInterval(every); };
   }, [ready, search, settings.autoSearch, settings.aiReady]);
 
+  // One reminder a day: a system notice with today's task, and the helper says it too.
+  useEffect(() => {
+    if (!ready || !settings.remind) return;
+    const check = async () => {
+      const s = sessionRef.current;
+      const task = s.profile && s.status !== 'hired' ? todayTask(s) : null;
+      if (!task || busyRef.current) return; // wait until a search or a plan is finished, so its last words are not talked over
+      if (await window.api.remind(dayKey(), { title: "Landit: your task for today", body: task.text })) {
+        speak('task');
+        say('idle', `Your task for today: ${task.short}.`.replace(/\.\.$/, '.'));
+      }
+    };
+    const first = window.setTimeout(() => void check(), 4000);
+    const every = window.setInterval(() => void check(), 60 * 1000);
+    return () => { window.clearTimeout(first); window.clearInterval(every); };
+  }, [ready, say, settings.remind]);
+
   const store = useMemo<Store>(() => ({
     settings, session, mood: buddy.mood, line: buddy.line, busy, busyJobId, view, letterId,
     go: setView,
@@ -205,6 +231,11 @@ export function App() {
       return null;
     },
     setAutoSearch(autoSearch) { setSettings((s) => ({ ...s, autoSearch })); void window.api.setSettings({ autoSearch }); },
+    setOption(name, on) {
+      if (name === 'sounds') setSounds(on);
+      setSettings((s) => ({ ...s, [name]: on }));
+      void window.api.setSettings({ [name]: on });
+    },
     finishOnboarding, search, draftLetter, makePlan, tell: say,
     saveLinkedIn(linkedin) {
       update({ linkedin });
@@ -218,6 +249,7 @@ export function App() {
     },
     setHired(hired) {
       update({ status: hired ? 'hired' : 'searching' });
+      if (hired) speak('congrats');
       if (hired) say('celebrating', 'You got the job! I knew you would.', "I'm here when you want the next one.");
       else say('idle', 'Back on the hunt.');
     },
