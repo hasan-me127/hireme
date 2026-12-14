@@ -1,8 +1,8 @@
 {
-  "name": "landit",
-  "productName": "Landit",
-  "version": "1.0.1",
-  "description": "Landit: a job search helper with a character that stays with you until you land the job",
+  "name": "hireme",
+  "productName": "HireMe",
+  "version": "1.0.2",
+  "description": "HireMe: a job search helper that stays with you until you are hired",
   "main": "electron/main.js",
   "scripts": {
     "dev": "concurrently -k -n vite,app \"vite\" \"wait-on tcp:5173 && electron . --dev --no-sandbox\"",
@@ -28,7 +28,7 @@
     "vite": "^8.4.2",
     "wait-on": "^9.5.1"
   },
-  "desktopName": "landit.desktop",
+  "desktopName": "hireme.desktop",
   "author": "hasan-me127",
   "license": "MIT"
 }

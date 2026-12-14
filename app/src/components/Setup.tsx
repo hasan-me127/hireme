@@ -91,7 +91,7 @@ export function Settings() {
         <li>
           <div>
             <h2><label htmlFor="autostart">Open with the computer</label></h2>
-            <p className="sub">Landit opens when you turn the computer on, so the reminder comes every day.</p>
+            <p className="sub">HireMe opens when you turn the computer on, so the reminder comes every day.</p>
           </div>
           <input id="autostart" type="checkbox" className="switch" checked={settings.autoStart} onChange={(e) => setOption('autoStart', e.target.checked)} />
         </li>

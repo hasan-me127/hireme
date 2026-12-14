@@ -1,4 +1,4 @@
-// A small relay between the Landit app and the Zhipu GLM API.
+// A small relay between the HireMe app and the Zhipu GLM API.
 // The API key lives here as a secret, so people who download the app never need one.
 // Each install, each address and each day has a limit, so nobody can use the key up.
 
@@ -44,7 +44,7 @@ export class Counter extends DurableObject {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (request.method === 'GET' && pathname === '/') return json({ ok: true, name: 'landit relay' });
+    if (request.method === 'GET' && pathname === '/') return json({ ok: true, name: 'hireme relay' });
     if (request.method !== 'POST' || pathname !== '/v1/chat') return json({ ok: false, message: 'Not found.' }, 404);
     if (env.PAUSED === 'true') return json({ ok: false, message: 'The AI is resting. Try again later.' }, 503);
 

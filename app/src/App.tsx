@@ -9,7 +9,7 @@ import { setSounds, speak } from './services/sound';
 import { dayKey, profileStage, todayTask } from './services/today';
 import './App.css';
 
-export const APP_NAME = 'Landit';
+export const APP_NAME = 'HireMe';
 export const SEARCH_EVERY_HOURS = 6;
 const RETRY_AFTER_MS = 15 * 60 * 1000;
 
@@ -211,7 +211,7 @@ export function App() {
       const s = sessionRef.current;
       const task = s.profile && s.status !== 'hired' ? todayTask(s) : null;
       if (!task || busyRef.current) return; // wait until a search or a plan is finished, so its last words are not talked over
-      if (await window.api.remind(dayKey(), { title: "Landit: your task for today", body: task.text })) {
+      if (await window.api.remind(dayKey(), { title: "HireMe: your task for today", body: task.text })) {
         speak('task');
         say('idle', `Your task for today: ${task.short}.`.replace(/\.\.$/, '.'));
       }

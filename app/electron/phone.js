@@ -225,7 +225,7 @@ const decode = (text) => text
 async function screenText(adb, serial, keepRepeats) {
   let r = await run(adb, ['-s', serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], 30000);
   if (!r.out.includes('<hierarchy')) {
-    const file = '/data/local/tmp/landit-screen.xml';
+    const file = '/data/local/tmp/hireme-screen.xml';
     await run(adb, ['-s', serial, 'shell', `uiautomator dump ${file}`], 30000);
     r = await run(adb, ['-s', serial, 'shell', `cat ${file}; rm -f ${file}`], 15000);
   }

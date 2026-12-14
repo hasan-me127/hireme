@@ -1,6 +1,6 @@
-# Landit: desktop app
+# HireMe: desktop app
 
-The Landit desktop app: a job finder with a helper character.
+The HireMe desktop app: a job finder with a helper character.
 It asks you no questions. It reads your LinkedIn, works out the job you want from it,
 builds your profile, searches bdjobs.com for Bangladesh and three worldwide
 remote boards (Jobicy, Remotive, Himalayas), rates each job,
@@ -40,10 +40,10 @@ One command on a Linux computer builds all four files into `app/release/`:
 
 | File | For |
 |---|---|
-| `Landit-win-x64.exe` | Windows. A no-install program: it runs on a double-click. |
-| `Landit-mac-arm64.zip` | Mac with an Apple chip |
-| `Landit-mac-x64.zip` | Mac with an Intel chip |
-| `Landit-linux-x86_64.AppImage` | Linux |
+| `HireMe-win-x64.exe` | Windows. A no-install program: it runs on a double-click. |
+| `HireMe-mac-arm64.zip` | Mac with an Apple chip |
+| `HireMe-mac-x64.zip` | Mac with an Intel chip |
+| `HireMe-linux-x86_64.AppImage` | Linux |
 
 - The Mac apps get a free ad-hoc signature from [rcodesign](https://github.com/indygreg/apple-platform-rs/releases), so it must be installed
   (or pass its path: `RCODESIGN=/path/to/rcodesign npm run release`). They are not notarized by Apple, so macOS still asks the user to allow them once.
@@ -64,7 +64,7 @@ npx wrangler secret put ZHIPU_KEY
 ```
 
 The address of the live relay is set in `RELAY` in `app/electron/main.js`. To use your own relay, change it there
-or start the app with `LANDIT_RELAY=<address>`.
+or start the app with `HIREME_RELAY=<address>`.
 To stop all use at once, set `PAUSED` to `"true"` in `relay/wrangler.jsonc` and deploy again.
 Anyone can still use their own key: Settings, then "Use my own key".
 

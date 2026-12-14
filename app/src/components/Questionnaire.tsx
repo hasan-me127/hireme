@@ -96,7 +96,7 @@ export function Onboarding() {
       <Frame
         progress={0}
         mood="happy"
-        say="Hi, I'm Landit. I help you land a job."
+        say="Hi, I'm HireMe. I help you get hired."
         onSubmit={() => setStep(settings.aiReady ? 'linkedin' : 'key')}
         bar={<button type="submit" className="btn btn-primary">Start</button>}
       >

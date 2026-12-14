@@ -1,7 +1,7 @@
-appId: com.landit.app
-productName: Landit
+appId: com.hireme.app
+productName: HireMe
 # No version in the file names, so the download links in the README always point at the newest release.
-artifactName: Landit-${os}-${arch}.${ext}
+artifactName: HireMe-${os}-${arch}.${ext}
 
 directories:
   output: release

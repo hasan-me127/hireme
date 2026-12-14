@@ -1,9 +1,9 @@
 #!/bin/bash
 # Builds every download file on one Linux computer:
-#   release/Landit-win-x64.exe            Windows, runs on a double-click
-#   release/Landit-mac-arm64.zip          Mac with an Apple chip
-#   release/Landit-mac-x64.zip            Mac with an Intel chip
-#   release/Landit-linux-x86_64.AppImage  Linux
+#   release/HireMe-win-x64.exe            Windows, runs on a double-click
+#   release/HireMe-mac-arm64.zip          Mac with an Apple chip
+#   release/HireMe-mac-x64.zip            Mac with an Intel chip
+#   release/HireMe-linux-x86_64.AppImage  Linux
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,9 +23,9 @@ npx electron-builder --linux --win --mac --publish never
 for arch in arm64 x64; do
   dir=release/mac-$arch
   [ "$arch" = x64 ] && dir=release/mac
-  "$RCODESIGN" sign "$dir/Landit.app"
-  (cd "$dir" && zip -r -y -q "../Landit-mac-$arch.signed.zip" Landit.app)
-  mv -f "release/Landit-mac-$arch.signed.zip" "release/Landit-mac-$arch.zip"
+  "$RCODESIGN" sign "$dir/HireMe.app"
+  (cd "$dir" && zip -r -y -q "../HireMe-mac-$arch.signed.zip" HireMe.app)
+  mv -f "release/HireMe-mac-$arch.signed.zip" "release/HireMe-mac-$arch.zip"
 done
 
-ls -l release/Landit-win-x64.exe release/Landit-mac-arm64.zip release/Landit-mac-x64.zip release/Landit-linux-x86_64.AppImage
+ls -l release/HireMe-win-x64.exe release/HireMe-mac-arm64.zip release/HireMe-mac-x64.zip release/HireMe-linux-x86_64.AppImage

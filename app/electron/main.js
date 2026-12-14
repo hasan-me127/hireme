@@ -5,14 +5,28 @@ const crypto = require('node:crypto');
 const linkedin = require('./linkedin');
 const phone = require('./phone');
 
-const APP_NAME = 'Landit';
+const APP_NAME = 'HireMe';
+const OLD_NAME = 'Landit'; // what the app was called up to version 1.0.1
 const API = 'https://open.bigmodel.cn/api/paas/v4';
 const MODEL = 'glm-5.3-flash';
-const USER_AGENT = 'Landit/1.0 (open-source desktop app)';
+const USER_AGENT = 'HireMe/1.0 (open-source desktop app)';
 // The relay keeps one shared AI key on a server, so people need no key of their own. Its code is in ../../relay.
-const RELAY = (process.env.LANDIT_RELAY || 'https://landit-relay.tamim-al-hasan-me.workers.dev').replace(/\/+$/, '');
+const RELAY = (process.env.HIREME_RELAY || 'https://hireme-relay.tamim-al-hasan-me.workers.dev').replace(/\/+$/, '');
 
 app.setName(APP_NAME);
+
+// What the app saved under its old name is copied over once, so nobody loses a profile, jobs or letters.
+(function carryOverOldData() {
+  if (process.argv.some((arg) => arg.startsWith('--user-data-dir'))) return; // a test or developer run with its own folder
+  const now = app.getPath('userData');
+  const old = path.join(app.getPath('appData'), OLD_NAME);
+  if (now === old || fs.existsSync(path.join(now, 'settings.json')) || !fs.existsSync(path.join(old, 'settings.json'))) return;
+  fs.mkdirSync(now, { recursive: true });
+  for (const name of ['settings.json', 'session.json', 'cover_letters', 'platform-tools']) {
+    const from = path.join(old, name);
+    if (fs.existsSync(from)) fs.cpSync(from, path.join(now, name), { recursive: true });
+  }
+})();
 nativeTheme.themeSource = 'dark';
 
 const dataFile = (name) => path.join(app.getPath('userData'), name);
@@ -60,12 +74,16 @@ function applyAutoStart(on) {
   if (process.platform === 'linux') {
     const program = process.env.APPIMAGE; // the AppImage file the person started
     if (!program) return;
-    const file = path.join(app.getPath('appData'), 'autostart', 'landit.desktop');
+    const folder = path.join(app.getPath('appData'), 'autostart');
+    const file = path.join(folder, 'hireme.desktop');
+    fs.rmSync(path.join(folder, 'landit.desktop'), { force: true }); // the start-up entry this app made under its old name
     if (!on) { fs.rmSync(file, { force: true }); return; }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nComment=Your daily job task\nExec="${program}"\nX-GNOME-Autostart-enabled=true\n`);
     return;
   }
+  // The start-up entry this app made on Windows under its old name.
+  if (process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: false, name: `electron.app.${OLD_NAME}` });
   // On Windows the no-install program runs from a temporary copy, so point at the file the person really has.
   app.setLoginItemSettings({ openAtLogin: on, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath });
 }
