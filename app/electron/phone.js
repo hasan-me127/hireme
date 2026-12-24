@@ -14,7 +14,6 @@ const SITE = 'https://www.linkedin.com';
 const PAGES = [
   ['profile', `${SITE}/in/me/`, 10, false],
   ['applied', `${SITE}/my-items/saved-jobs/?cardType=APPLIED`, 4, true],
-  ['archived', `${SITE}/my-items/saved-jobs/?cardType=ARCHIVED`, 3, true],
   ['picks', `${SITE}/jobs/`, 6, true], // the Jobs tab; the web link to the picks list opens an empty screen in the app
 ];
 const NEXT_SCREEN = '(next screen; it overlaps the one before)';
@@ -41,14 +40,15 @@ const guideFor = (brand) => {
 };
 const android = (maker, name) => ({ brand: MAKERS[maker]?.[0] || 'Android', guide: MAKERS[maker]?.[1] || guideFor(name), name });
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { setTimeout: wait } = require('node:timers/promises');
+const { randomUUID } = require('node:crypto');
 
 // adb also looks for phones over Wi-Fi, which makes Windows show a firewall alert. Only the cable is used here, so that search is off.
 const QUIET_ADB = { ...process.env, ADB_MDNS: '0', ADB_MDNS_OPENSCREEN: '0' };
 
-function run(file, args, timeout = 20000) {
+function run(file, args, timeout = 20000, signal) {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout, windowsHide: true, maxBuffer: 32 * 1024 * 1024, env: QUIET_ADB }, (error, stdout) => {
+    execFile(file, args, { timeout, signal, windowsHide: true, maxBuffer: 32 * 1024 * 1024, env: QUIET_ADB }, (error, stdout) => {
       resolve({ ok: !error, out: String(stdout || '') });
     });
   });
@@ -93,14 +93,17 @@ function unzip(buffer, dest) {
   }
 }
 
-async function fetchTools() {
+async function fetchTools(signal) {
   if (await findAdb()) return true;
+  if (signal.aborted) return false;
   const os = TOOLS_OS[process.platform];
   if (!os) return false;
   try {
-    const res = await net.fetch(`${TOOLS_URL}${os}.zip`, { signal: AbortSignal.timeout(120000) });
+    const res = await net.fetch(`${TOOLS_URL}${os}.zip`, { signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]) });
     if (!res.ok) return false;
-    unzip(Buffer.from(await res.arrayBuffer()), app.getPath('userData'));
+    const data = await res.arrayBuffer();
+    if (signal.aborted) return false;
+    unzip(Buffer.from(data), app.getPath('userData'));
     return Boolean(await findAdb());
   } catch {
     return false;
@@ -173,29 +176,68 @@ async function usbPhones() {
 }
 
 // ── Which situation are we in? tools, no-phone, iphone, debug-off, allow or ready ──
-async function adbDevices(adb) {
-  const r = await run(adb, ['devices'], 10000);
-  return r.out.split('\n').slice(1).map((line) => line.trim().split(/\s+/)).filter((p) => p.length >= 2)
-    .map(([serial, state]) => ({ serial, state }));
+
+// -d resolves exactly one USB transport, unlike "devices" which includes Wi-Fi and emulators.
+// Keep the serial in the main process. A reconnect must be confirmed again, even for the same model.
+let confirmations = new WeakMap();
+let connecting = new AbortController();
+async function usbDevice(adb, signal) {
+  signal.throwIfAborted();
+  const list = await run(adb, ['devices', '-l'], 10000, signal);
+  signal.throwIfAborted();
+  // Only a successful device listing can establish that a phone is absent.
+  if (!list.ok || !list.out.includes('List of devices attached')) return { step: 'bridge-error' };
+  const devices = list.out.split('\n').slice(1).map((line) => {
+    const [serial, state] = line.trim().split(/\s+/);
+    return { serial, state, transport: /\btransport_id:(\d+)/.exec(line)?.[1] };
+  });
+  const ready = devices.filter((d) => d.state === 'device');
+  if (ready.length) {
+    const usb = await run(adb, ['-d', 'get-serialno'], 8000, signal);
+    signal.throwIfAborted();
+    const matching = ready.filter((d) => d.serial === usb.out.trim());
+    if (usb.ok && matching.length === 1 && matching[0].transport) return { device: matching[0] };
+  }
+  if (/^\S+\s+no permissions\b/m.test(list.out)) return { step: 'usb-permission' };
+  if (/^\S+\s+offline\s+.*\busb:/m.test(list.out)) return { step: 'offline' };
+  if (devices.some((d) => d.state === 'unauthorized')) return { step: 'allow' };
+  return { step: ready.length ? 'select-usb' : null };
 }
 
-async function prop(adb, serial, name) {
-  return (await run(adb, ['-s', serial, 'shell', 'getprop', name], 8000)).out.trim();
+function commands(adb, device, signal) {
+  const execute = async (args, timeout) => {
+    signal?.throwIfAborted();
+    const result = await run(adb, ['-t', device.transport, ...args], timeout, signal);
+    signal?.throwIfAborted();
+    return result;
+  };
+  return {
+    execute,
+    shell: (command, timeout) => execute(['shell', command], timeout),
+    prop: async (name) => (await execute(['shell', 'getprop', name], 8000)).out.trim(),
+    pause: (ms) => wait(ms, undefined, { signal }),
+  };
 }
 
-async function phoneState() {
+const sameDevice = (a, b) => a && b && a.transport === b.transport && a.serial === b.serial;
+
+async function phoneState(sender, signal) {
   const adb = await findAdb();
   if (!adb) return { step: 'tools' };
-  const devices = await adbDevices(adb);
-  const ready = devices.find((d) => d.state === 'device');
-  if (ready) {
-    const brand = await prop(adb, ready.serial, 'ro.product.brand');
-    const name = (await prop(adb, ready.serial, 'ro.product.marketname')) || (await prop(adb, ready.serial, 'ro.product.model')) || 'phone';
-    const shell = (command) => run(adb, ['-s', ready.serial, 'shell', command], 8000);
-    const problem = !(await shell(`pm list packages ${LINKEDIN}`)).out.includes(LINKEDIN) ? 'no-linkedin' : LOCKED.test((await shell('dumpsys window')).out) ? 'locked' : undefined;
-    return { step: 'ready', name, guide: guideFor(brand), problem };
+  const { device, step } = await usbDevice(adb, signal);
+  if (device) {
+    const { prop, shell } = commands(adb, device, signal);
+    const brand = await prop('ro.product.brand');
+    const name = (await prop('ro.product.marketname')) || (await prop('ro.product.model')) || 'phone';
+    const problem = !(await shell(`pm list packages ${LINKEDIN}`, 8000)).out.includes(LINKEDIN) ? 'no-linkedin' : LOCKED.test((await shell('dumpsys window', 8000)).out) ? 'locked' : undefined;
+    signal.throwIfAborted();
+    const previous = confirmations.get(sender);
+    const token = sameDevice(previous, device) ? previous.token : randomUUID();
+    confirmations.set(sender, { ...device, token });
+    return { step: 'ready', name, guide: guideFor(brand), problem, device: token };
   }
-  if (devices.some((d) => d.state === 'unauthorized')) return { step: 'allow' };
+  confirmations.delete(sender);
+  if (step) return { step };
   const seen = await usbPhones();
   const off = seen.find((p) => !p.iphone);
   if (off) return { step: 'debug-off', brand: off.brand, guide: off.guide, name: off.name };
@@ -207,14 +249,18 @@ async function phoneState() {
 const LOCKED = /mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true/;
 
 /** What is in the way right now, by name, or null when LinkedIn is in front on an unlocked screen. */
-async function trouble(adb, serial) {
-  if (!(await adbDevices(adb)).some((d) => d.serial === serial && d.state === 'device')) return 'gone';
-  const shell = (command) => run(adb, ['-s', serial, 'shell', command], 10000);
-  if (!(await shell('dumpsys power')).out.includes('mWakefulness=Awake')) return 'asleep';
-  if (LOCKED.test((await shell('dumpsys window')).out)) return 'locked';
-  const front = /(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:][^\n]*? ([\w.]+)\/([\w.$]+)/.exec((await shell('dumpsys activity activities')).out);
-  if (!front || front[1] === LINKEDIN) return null;
-  return front[1] === 'android' || /resolver|chooser/i.test(front[2]) ? 'chooser' : 'other-app';
+async function trouble({ shell }) {
+  const power = await shell('dumpsys power', 10000);
+  if (!power.ok) return 'gone';
+  if (!power.out.includes('mWakefulness=Awake')) return 'asleep';
+  const window = await shell('dumpsys window', 10000);
+  if (!window.ok || !window.out.trim()) return 'cannot-read';
+  if (LOCKED.test(window.out)) return 'locked';
+  // An overlay (including the notification shade) can take focus while LinkedIn remains resumed.
+  const focus = /mCurrentFocus=Window\{[^\n]*? ([\w.]+)\/([\w.$]+)/.exec(window.out);
+  if (!focus) return 'cannot-read';
+  if (focus[1] === LINKEDIN) return null;
+  return focus[1] === 'android' || /resolver|chooser/i.test(focus[2]) ? 'chooser' : 'other-app';
 }
 
 const decode = (text) => text
@@ -222,17 +268,19 @@ const decode = (text) => text
   .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** The words on the phone's screen, top to bottom. On a list of jobs repeats are kept: two cards can share a company or a place. */
-async function screenText(adb, serial, keepRepeats) {
-  let r = await run(adb, ['-s', serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], 30000);
-  if (!r.out.includes('<hierarchy')) {
-    const file = '/data/local/tmp/hireme-screen.xml';
-    await run(adb, ['-s', serial, 'shell', `uiautomator dump ${file}`], 30000);
-    r = await run(adb, ['-s', serial, 'shell', `cat ${file}; rm -f ${file}`], 15000);
+async function screenText({ execute, shell }, keepRepeats) {
+  let r = await execute(['exec-out', 'uiautomator', 'dump', '/dev/tty'], 30000);
+  if (!r.ok || !r.out.includes('<hierarchy')) {
+    // Keep creation and cleanup in the same remote shell, even if the desktop cancels the read.
+    const file = `/data/local/tmp/hireme-${randomUUID()}.xml`;
+    r = await shell(`umask 077; trap 'rm -f ${file}' EXIT; uiautomator dump ${file} && cat ${file}`, 30000);
   }
   const size = /bounds="\[0,0\]\[(\d+),(\d+)\]"/.exec(r.out);
   const lines = [];
+  let homeTabs = false;
   for (const node of r.out.match(/<node [^>]*>/g) || []) {
     if (!node.includes(`package="${LINKEDIN}"`)) continue;
+    if (node.includes(`resource-id="${LINKEDIN}:id/home_bottom_bar"`)) homeTabs = true;
     let last = '';
     for (const attr of ['text', 'content-desc']) {
       const found = new RegExp(` ${attr}="([^"]*)"`).exec(node);
@@ -241,28 +289,47 @@ async function screenText(adb, serial, keepRepeats) {
       last = value || last;
     }
   }
-  return { lines, readable: r.out.includes('<hierarchy'), width: size ? Number(size[1]) : 1080, height: size ? Number(size[2]) : 1920 };
+  return { lines, homeTabs, readable: r.ok && r.out.includes('</hierarchy>') && lines.length > 0, width: size ? Number(size[1]) : 1080, height: size ? Number(size[2]) : 1920 };
 }
 
-async function readPage(adb, serial, url, maxScrolls, canScroll, list) {
-  const shell = (command, timeout) => run(adb, ['-s', serial, 'shell', command], timeout);
-  await shell(`am start -a android.intent.action.VIEW -d '${url}' -p ${LINKEDIN}`);
-  await wait(6000);
+function screenProblem(screen) {
+  if (!screen.readable) return 'cannot-read';
+  if (screen.lines.some((line) => /^(sign in|join now|join linkedin)$/i.test(line))) return 'signed-out';
+  return null;
+}
+
+async function readPage(phone, url, maxScrolls, canScroll, list) {
+  const { shell, pause } = phone;
+  // LinkedIn can deliver /in/me/ to an existing Jobs activity without navigating.
+  // NEW_TASK | MULTIPLE_TASK opens the profile separately without clearing the user's stack.
+  const flags = list ? '' : '-f 0x18000000 ';
+  const launch = await shell(`am start -W ${flags}-a android.intent.action.VIEW -d '${url}' -p ${LINKEDIN}`);
+  if (!launch.ok || /Error:/i.test(launch.out)) return { wrong: 'blocked' };
+  await pause(6000);
   // Say exactly what is in the way: a locked or dark screen, another app in front, a pulled cable.
-  const wrong = await trouble(adb, serial);
+  const wrong = await trouble(phone);
   if (wrong) return { wrong };
-  let screen = await screenText(adb, serial, list);
-  if (!screen.readable) return { wrong: 'cannot-read' };
+  let screen = await screenText(phone, list);
+  let issue = screenProblem(screen);
+  if (issue) return { wrong: issue };
+  if (!list && screen.homeTabs) return { wrong: 'blocked' };
   const lines = [...screen.lines];
   const seen = new Set(lines);
   let quiet = 0;
   for (let i = 0; canScroll && i < maxScrolls && quiet < 2 && lines.length < 400; i += 1) {
     // A swipe on an open keyboard would type, so stop instead.
-    if ((await shell('dumpsys input_method')).out.includes('mInputShown=true')) break;
+    const keyboard = await shell('dumpsys input_method');
+    if (!keyboard.ok || !keyboard.out.includes('mInputShown=false') || keyboard.out.includes('mInputShown=true')) return { wrong: 'cannot-read' };
+    const interrupted = await trouble(phone);
+    if (interrupted) return { wrong: interrupted };
     const x = Math.round(screen.width / 2);
-    await shell(`input swipe ${x} ${Math.round(screen.height * 0.78)} ${x} ${Math.round(screen.height * 0.28)} 450`);
-    await wait(2000);
-    screen = await screenText(adb, serial, list);
+    const swipe = await shell(`input swipe ${x} ${Math.round(screen.height * 0.78)} ${x} ${Math.round(screen.height * 0.28)} 450`);
+    if (!swipe.ok) return { wrong: 'cannot-read' };
+    await pause(2000);
+    screen = await screenText(phone, list);
+    issue = screenProblem(screen);
+    if (issue) return { wrong: issue };
+    if (!list && screen.homeTabs) return { wrong: 'blocked' };
     const fresh = screen.lines.filter((line) => !seen.has(line));
     quiet = fresh.length ? 0 : quiet + 1;
     if (!fresh.length) continue;
@@ -271,48 +338,84 @@ async function readPage(adb, serial, url, maxScrolls, canScroll, list) {
     screen.lines.forEach((line) => seen.add(line));
   }
   // The screen can lock or the cable can come out in the middle of a page.
-  const after = await trouble(adb, serial);
+  const after = await trouble(phone);
   return after ? { wrong: after } : { lines };
 }
 
-async function readLinkedIn(report) {
+async function readLinkedIn(confirmed, signal, report) {
   const adb = await findAdb();
-  const device = adb && (await adbDevices(adb)).find((d) => d.state === 'device');
-  if (!device) return { ok: false, reason: 'gone' };
-  const { serial } = device;
-  const shell = (command, timeout) => run(adb, ['-s', serial, 'shell', command], timeout);
-
+  const { device } = adb ? await usbDevice(adb, signal) : {};
+  if (!sameDevice(device, confirmed)) return { ok: false, reason: 'gone' };
+  const phone = commands(adb, device, signal);
+  const { shell, prop } = phone;
   if (!(await shell(`pm list packages ${LINKEDIN}`)).out.includes(LINKEDIN)) return { ok: false, reason: 'no-linkedin' };
-  if (!(await shell('dumpsys power')).out.includes('mWakefulness=Awake')) {
-    await shell('input keyevent KEYCODE_WAKEUP');
-    await wait(1200);
-  }
+  if (!(await shell('dumpsys power')).out.includes('mWakefulness=Awake')) return { ok: false, reason: 'asleep' };
   if (LOCKED.test((await shell('dumpsys window')).out)) return { ok: false, reason: 'locked' };
   // Xiaomi phones block swipes until a second switch in Developer options is on.
-  const xiaomi = guideFor(await prop(adb, serial, 'ro.product.brand')) === 'xiaomi';
-  const canScroll = !xiaomi || (await prop(adb, serial, 'persist.security.adbinput')) === '1';
+  const xiaomi = guideFor(await prop('ro.product.brand')) === 'xiaomi';
+  const canScroll = !xiaomi || (await prop('persist.security.adbinput')) === '1';
 
-  const pages = {};
+  const pages = { archived: [] };
   for (const [name, url, swipes, list] of PAGES) {
     report(name);
-    const page = await readPage(adb, serial, url, swipes, canScroll, list);
+    const page = await readPage(phone, url, swipes, canScroll, list);
     if (page.wrong) return { ok: false, reason: page.wrong, page: name };
     pages[name] = page.lines;
-    if (name !== 'profile') continue;
-    if (!pages.profile.length) return { ok: false, reason: 'blocked', page: name };
-    if (pages.profile.some((line) => /^(sign in|join now|join linkedin)$/i.test(line))) return { ok: false, reason: 'signed-out', page: name };
   }
 
-  if (canScroll) await shell('input keyevent KEYCODE_HOME');
   return { ok: true, partial: !canScroll, pages };
 }
 
-function register(ipcMain) {
-  ipcMain.handle('phone:state', () => phoneState());
-  ipcMain.handle('phone:prepare', () => fetchTools());
-  ipcMain.handle('phone:read', (event) => readLinkedIn((step) => {
-    if (!event.sender.isDestroyed()) event.sender.send('phone:progress', step);
-  }));
+let active = null;
+function cancel() {
+  connecting.abort();
+  connecting = new AbortController();
+  confirmations = new WeakMap();
+  active?.abort();
+  return true;
 }
 
-module.exports = { register };
+async function beginRead(sender, token) {
+  if (active) return { ok: false, reason: 'busy' };
+  const confirmed = confirmations.get(sender);
+  if (!confirmed || confirmed.token !== token) return { ok: false, reason: 'gone' };
+  confirmations.delete(sender);
+  const controller = new AbortController();
+  active = controller;
+  const stop = () => controller.abort();
+  sender.once('destroyed', stop);
+  sender.once('render-process-gone', stop);
+  sender.once('will-navigate', stop);
+  try {
+    const result = await readLinkedIn(confirmed, controller.signal, (step) => {
+      controller.signal.throwIfAborted();
+      if (!sender.isDestroyed()) sender.send('phone:progress', step);
+    });
+    controller.signal.throwIfAborted();
+    return result;
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+    return { ok: false, reason: 'cancelled' };
+  } finally {
+    sender.removeListener('destroyed', stop);
+    sender.removeListener('render-process-gone', stop);
+    sender.removeListener('will-navigate', stop);
+    active = null;
+  }
+}
+
+function register(ipcMain) {
+  ipcMain.handle('phone:state', async (event) => {
+    const { signal } = connecting;
+    try { return await phoneState(event.sender, signal); }
+    catch (error) {
+      if (!signal.aborted) throw error;
+      return { step: 'no-phone' };
+    }
+  });
+  ipcMain.handle('phone:prepare', () => fetchTools(connecting.signal));
+  ipcMain.handle('phone:read', (event, token) => beginRead(event.sender, token));
+  ipcMain.handle('phone:cancel', cancel);
+}
+
+module.exports = { register, cancel };

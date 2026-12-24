@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Mood } from './Character';
 import { useStore } from '../App';
 import { readLinkedIn, type LinkedIn, type LinkedInPages, type PhoneGuide, type PhoneState, type ProfileStep } from '../services/aiClient';
@@ -13,32 +13,33 @@ const READING: Record<string, string> = {
   phone: 'Opening LinkedIn on your phone…',
   profile: 'Opening your profile…',
   applied: 'Reading the jobs you applied to…',
-  archived: 'Checking the jobs that closed…',
   picks: 'Reading the jobs LinkedIn picks for you…',
   ai: 'Making sense of what I read…',
 };
 
 /** The pages read on the phone, in order. */
-const PHONE_PAGES = ['profile', 'applied', 'archived', 'picks'];
-const READING_WHAT: Record<string, string> = { profile: 'your profile', applied: 'the jobs you applied to', archived: 'the jobs that closed', picks: 'the jobs LinkedIn picks for you' };
+const PHONE_PAGES = ['profile', 'applied', 'picks'];
+const READING_WHAT: Record<string, string> = { profile: 'your profile', applied: 'the jobs you applied to', picks: 'the jobs LinkedIn picks for you' };
 
 const FAILS: Record<string, [string, string]> = {
   closed: ['The LinkedIn window was closed.', 'Open it again when you are ready.'],
   blocked: ['LinkedIn did not show your pages.', 'Wait a few minutes, then try again.'],
-  busy: ['The LinkedIn window is already open.', 'Finish there, or close it and try again.'],
+  busy: ['A LinkedIn read is already in progress.', 'Wait for it to finish, then try again.'],
+  cancelled: ['The read was cancelled.', 'Try again when you are ready.'],
   nothing: ['Nothing was copied.', 'Try again when you are ready.'],
+  keychain: ['Your AI key is unavailable.', 'Unlock your system keychain and try again, or change your AI key in Settings or on the Start screen.'],
   ai: ['I could not make sense of what I read.', 'Try again in a minute.'],
-  empty: ['I could not find your profile in that copy.', 'Sign in to LinkedIn in your browser, then copy your profile page again.'],
+  empty: ['I could not find your profile.', 'Check that LinkedIn on your phone shows your profile, then try again.'],
   tools: ['I could not get the phone tools.', 'Check your internet, then try again.'],
   gone: ['The phone is no longer connected.', 'The cable came out, or USB debugging was turned off. Plug it in again, then try again.'],
   locked: ['Your phone screen is locked.', 'Unlock it and keep it unlocked while I read, then try again.'],
   asleep: ['The phone screen turned off.', 'Wake the phone, unlock it and leave the screen on while I read, then try again.'],
   'other-app': ['Another app came in front on the phone.', 'Close it or go back to the home screen, and do not touch the phone while I read. Then try again.'],
   chooser: ['The phone is asking which app should open LinkedIn.', 'On the phone choose LinkedIn and tap Always, then try again.'],
-  'cannot-read': ['I could not read the phone screen.', 'Unlock the phone, open LinkedIn once by hand, then try again.'],
+  'cannot-read': ['I could not read the phone screen.', 'Unlock the phone, open LinkedIn and close the keyboard. Then try again.'],
   'no-linkedin': ['LinkedIn is not on this phone.', 'Install it from the Play Store and sign in, then try again.'],
   'signed-out': ['LinkedIn is not signed in on this phone.', 'Open LinkedIn on the phone, sign in, then try again.'],
-  'phone-blocked': ['LinkedIn opened, but it showed nothing I could read.', 'Open LinkedIn on the phone, wait until your profile shows, then try again.'],
+  'phone-blocked': ['LinkedIn did not open the expected page.', 'Open LinkedIn on the phone, wait until your profile shows, then try again.'],
 };
 
 // How to switch USB debugging on, by phone maker.
@@ -89,7 +90,7 @@ type Stage =
   | { at: 'phone'; phone: PhoneState | null; insist: boolean }
   | { at: 'reading'; step: string; onPhone?: boolean }
   | { at: 'done'; linkedin: LinkedIn; onPhone?: boolean; partial?: boolean }
-  | { at: 'failed'; reason: string; onPhone?: boolean; page?: string };
+  | { at: 'failed'; reason: string; onPhone?: boolean; page?: string; retry?: { pages: LinkedInPages; partial: boolean } };
 
 /**
  * Runs one LinkedIn read from the user's Android phone on a USB cable: the app reads LinkedIn on the phone.
@@ -103,18 +104,28 @@ export function useLinkedIn(first = false) {
 
   const understand = useCallback(async (pages: LinkedInPages, mine: number, phone?: { partial: boolean }) => {
     const show = (next: Stage) => { if (run.current === mine) setStage(next); };
+    if (run.current !== mine) return;
     show({ at: 'reading', step: 'ai', onPhone: Boolean(phone) });
     try {
       const linkedin = await readLinkedIn(pages);
       const person = linkedin.name || linkedin.currentRole || linkedin.headline || linkedin.education || linkedin.skills.length;
-      if (first && !person) { show({ at: 'failed', reason: 'empty', onPhone: Boolean(phone) }); return; }
+      if ((first || phone) && !person) { show({ at: 'failed', reason: 'empty', onPhone: Boolean(phone) }); return; }
       const verdict = profileLine(linkedin.profileSteps ?? []);
       if (verdict && run.current === mine) speak(verdict); // "Your profile is blank", "Good profile"
       show({ at: 'done', linkedin, onPhone: Boolean(phone), partial: phone?.partial });
-    } catch {
-      show({ at: 'failed', reason: 'ai' });
+    } catch (error) {
+      const locked = error instanceof Error && /keychain/i.test(error.message);
+      // Keep the three pages only for an explicit retry on this screen.
+      show({ at: 'failed', reason: locked ? 'keychain' : 'ai', onPhone: Boolean(phone),
+        retry: phone ? { pages, partial: phone.partial } : undefined });
     }
   }, [first]);
+
+  const retryAnalysis = () => {
+    if (stage.at !== 'failed' || !stage.retry) return;
+    const { pages, partial } = stage.retry;
+    void understand(pages, ++run.current, { partial });
+  };
 
   // ── Android phone on a USB cable ──
   const startPhone = useCallback(() => {
@@ -129,19 +140,23 @@ export function useLinkedIn(first = false) {
     let alive = true;
     let busy = false;
     const show = (phone: PhoneState) => {
-      if (alive) setStage((now) => (now.at !== 'phone' || (now.phone?.step === phone.step && now.phone?.name === phone.name && now.phone?.problem === phone.problem) ? now : { ...now, phone }));
+      if (alive) setStage((now) => (now.at !== 'phone' || (now.phone?.step === phone.step && now.phone?.device === phone.device && now.phone?.name === phone.name && now.phone?.problem === phone.problem) ? now : { ...now, phone }));
     };
     const look = async () => {
       if (busy) return;
       busy = true;
       try {
         let phone = await window.api.phoneState();
+        if (!alive) return;
         if (phone.step === 'tools') {
           show(phone);
           if (!(await window.api.phonePrepare())) { if (alive) setStage({ at: 'failed', reason: 'tools', onPhone: true }); return; }
+          if (!alive) return;
           phone = await window.api.phoneState();
         }
         show(phone);
+      } catch {
+        if (alive) setStage({ at: 'failed', reason: 'gone', onPhone: true });
       } finally {
         busy = false;
       }
@@ -154,21 +169,23 @@ export function useLinkedIn(first = false) {
   const insistPhone = useCallback(() => setStage((now) => (now.at === 'phone' ? { ...now, insist: true } : now)), []);
 
   const readPhone = useCallback(async () => {
+    if (stage.at !== 'phone' || stage.phone?.step !== 'ready' || stage.phone.problem || !stage.phone.device) return;
     const mine = run.current + 1;
     run.current = mine;
     const show = (next: Stage) => { if (run.current === mine) setStage(next); };
     show({ at: 'reading', step: 'phone', onPhone: true });
     const stop = window.api.onPhoneProgress((step) => show({ at: 'reading', step, onPhone: true }));
     try {
-      const result = await window.api.phoneRead();
+      const result = await window.api.phoneRead(stage.phone.device);
+      if (run.current !== mine) return;
       if (!result.ok) { show({ at: 'failed', reason: result.reason === 'blocked' ? 'phone-blocked' : result.reason, onPhone: true, page: result.page }); return; }
       await understand(result.pages, mine, { partial: result.partial });
     } catch {
-      show({ at: 'failed', reason: 'ai', onPhone: true });
+      show({ at: 'failed', reason: 'cannot-read', onPhone: true });
     } finally {
       stop();
     }
-  }, [understand]);
+  }, [stage, understand]);
 
   // ── own browser ──
   const startCopy = useCallback(() => {
@@ -235,12 +252,13 @@ export function useLinkedIn(first = false) {
   const cancel = useCallback(() => {
     run.current += 1; // whatever is still running is ignored from here on
     setStage({ at: 'intro' });
+    void window.api.phoneCancel();
     void window.api.linkedinCancel();
     void window.api.linkedinStopCopy();
   }, []);
 
-  useEffect(() => () => { run.current += 1; void window.api.linkedinStopCopy(); }, []);
-  return { stage, startPhone, insistPhone, readPhone, startCopy, openPage, takeAnyway, skipPage: () => takePage([]), start, cancel };
+  useLayoutEffect(() => () => { run.current += 1; void window.api.phoneCancel(); void window.api.linkedinStopCopy(); }, []);
+  return { stage, retryAnalysis, startPhone, insistPhone, readPhone, startCopy, openPage, takeAnyway, skipPage: () => takePage([]), start, cancel };
 }
 
 type Flow = ReturnType<typeof useLinkedIn>;
@@ -281,8 +299,20 @@ function phoneView(flow: Flow, seen: PhoneState | null, insist: boolean): { mood
       ),
     };
   }
+  if (seen.step === 'bridge-error') {
+    return { mood: 'thinking', title: 'The Android connection service is unavailable.', body: <p className="sub">Close other Android tools and restart Android Debug Bridge (ADB) on this computer. HireMe will keep checking.</p> };
+  }
+  if (seen.step === 'usb-permission') {
+    return { mood: 'thinking', title: 'This computer needs USB access.', body: <p className="sub">Check your system’s Android USB permissions, then reconnect the phone. HireMe will keep checking.</p> };
+  }
+  if (seen.step === 'offline') {
+    return { mood: 'thinking', title: 'The USB connection is offline.', body: <p className="sub">Unlock the phone and reconnect the USB data cable. HireMe will check again automatically.</p> };
+  }
+  if (seen.step === 'select-usb') {
+    return { mood: 'thinking', title: 'Connect one Android phone by USB.', body: <p className="sub">Disconnect other phones. I cannot read a wireless connection or an emulator. If only one phone is connected, update Android Platform Tools and try again.</p> };
+  }
   if (seen.step === 'allow') {
-    return { mood: 'looking', title: 'Look at your phone and tap Allow.', body: <p className="sub">Tick “Always allow from this computer” first, so it does not ask again.</p> };
+    return { mood: 'looking', title: 'Look at your phone and tap Allow.', body: <p className="sub">Allow this computer only if you trust it. You can leave “Always allow” off.</p> };
   }
   if (seen.step === 'iphone') {
     return { mood: 'thinking', title: 'This is an iPhone.', body: <p className="sub">I can only read Android phones through the cable. Apple does not allow it on iPhones. Plug in an Android phone that has your LinkedIn. I am watching.</p> };
@@ -363,10 +393,13 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
   if (stage.at === 'failed') {
     const [title, text] = FAILS[stage.reason] ?? FAILS.ai;
     const during = stage.page && READING_WHAT[stage.page];
-    return { mood: 'tired', title, body: <><p className="sub">{text}</p>{during && <p className="meta">It happened while I was reading {during}.</p>}</> };
+    return { mood: 'tired', title, body: <><p className="sub">{text}</p>
+      {stage.retry && <p className="meta">You can unplug your phone. Retry analysis sends these pages to the AI again. Leaving this screen clears the import.</p>}
+      {during && <p className="meta">It happened while I was reading {during}.</p>}</> };
   }
   if (stage.at === 'done') {
-    const { applications, profileViews, jobPicks = [] } = stage.linkedin;
+    const { applications, profileViews, jobPicks = [], name, currentRole, headline } = stage.linkedin;
+    const identity = [name, currentRole || headline].filter(Boolean).join(' · ');
     const found = [
       applications.length ? `${applications.length} job ${applications.length === 1 ? 'application' : 'applications'}` : 'no job applications yet',
       profileViews === null ? '' : `${profileViews} profile ${profileViews === 1 ? 'view' : 'views'} in the last 7 days`,
@@ -378,8 +411,9 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
       title: 'Got it.',
       body: (
         <>
+          <p className="sub"><strong>{identity || 'Name and role unavailable'}</strong></p>
           <p className="sub">I found {found.length ? `${found.join(', ')} and ${last}` : last}.{stage.partial && ' I could only read the top of each page, because this phone does not let me scroll. On a Xiaomi, Redmi or Poco phone turn on “USB debugging (Security settings)” in Developer options, then read again.'}</p>
-          {stage.onPhone && <p className="meta">You can turn USB debugging off again now.</p>}
+          {stage.onPhone && <p className="meta">Check that this is your profile before continuing. You can turn USB debugging off now.</p>}
         </>
       ),
     };
@@ -403,8 +437,9 @@ export function linkedInView(flow: Flow, first = false): { mood: Mood; title: st
 export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void): Button | null {
   const { stage } = flow;
   if (stage.at === 'intro') return { label: 'Connect my phone', run: flow.startPhone };
-  if (stage.at === 'phone') return stage.phone?.step === 'ready' && !stage.phone.problem ? { label: 'Read my LinkedIn', run: () => void flow.readPhone() } : null;
+  if (stage.at === 'phone') return stage.phone?.step === 'ready' && stage.phone.device && !stage.phone.problem ? { label: 'Read my LinkedIn', run: () => void flow.readPhone() } : null;
   if (stage.at === 'copy' && !stage.opened) return { label: COPY[stage.page].open, run: () => void flow.openPage() };
+  if (stage.at === 'failed' && stage.retry) return { label: 'Retry analysis', run: flow.retryAnalysis };
   if (stage.at === 'failed') return { label: 'Try again', run: stage.onPhone ? flow.startPhone : flow.cancel };
   if (stage.at === 'done') return { label: 'Continue', run: () => onDone(stage.linkedin) };
   return null;
@@ -413,7 +448,10 @@ export function linkedInAction(flow: Flow, onDone: (linkedin: LinkedIn) => void)
 /** The quieter buttons beside the main one. On the first run the profile page cannot be skipped. */
 export function linkedInExtras(flow: Flow, first = false): Button[] {
   const { stage } = flow;
-  if (stage.at === 'signin') return [{ label: 'Cancel', run: flow.cancel }];
+  if ((stage.at === 'done' && stage.onPhone) || (stage.at === 'failed' && stage.retry)) {
+    return [{ label: 'Discard import', run: flow.cancel }, { label: 'Read again', run: flow.startPhone }];
+  }
+  if (stage.at === 'signin' || stage.at === 'reading' || (!first && stage.at === 'phone')) return [{ label: 'Cancel', run: flow.cancel }];
   if (stage.at === 'copy') {
     const again: Button[] = stage.opened ? [{ label: 'Open it again', run: () => void flow.openPage() }] : [];
     const anyway: Button[] = stage.unsure ? [{ label: 'Use it anyway', run: () => void flow.takeAnyway() }] : [];
@@ -423,21 +461,30 @@ export function linkedInExtras(flow: Flow, first = false): Button[] {
   return [];
 }
 
-function ReadFlow({ onDone, onClose }: { onDone(linkedin: LinkedIn): void; onClose?: () => void }) {
-  const { tell } = useStore();
+function ReadFlow({ onDone, onClose }: { onDone(linkedin: LinkedIn): Promise<void>; onClose?: () => void }) {
+  const { tell, busy } = useStore();
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
   const flow = useLinkedIn();
   const view = linkedInView(flow);
-  const action = linkedInAction(flow, onDone);
+  const action = linkedInAction(flow, async (linkedin) => {
+    if (busy || submitting.current) return;
+    submitting.current = true;
+    setSaving(true);
+    try { await onDone(linkedin); }
+    finally { submitting.current = false; setSaving(false); }
+  });
   const at = flow.stage.at;
   useEffect(() => tell(view.mood, view.title), [tell, view.mood, view.title]);
   return (
     <section className="read-flow">
-      <h2>{view.title}</h2>
+      <h2 aria-live="polite">{view.title}</h2>
       {view.body}
       <div className="actions">
-        {action && <button type="button" className="btn btn-primary" onClick={action.run}>{action.label}</button>}
-        {linkedInExtras(flow).map((extra) => <button key={extra.label} type="button" className="btn btn-quiet" onClick={extra.run}>{extra.label}</button>)}
-        {onClose && (at === 'intro' || at === 'failed') && <button type="button" className="btn btn-quiet" onClick={onClose}>Not now</button>}
+        {action && <button type="button" className="btn btn-primary" disabled={at === 'done' && (saving || Boolean(busy))} onClick={action.run}>{saving ? 'Updating…' : action.label}</button>}
+        {at === 'done' && busy && !saving && <p role="status">Finish the current task before continuing.</p>}
+        {linkedInExtras(flow).map((extra) => <button key={extra.label} type="button" className="btn btn-quiet" disabled={saving} onClick={extra.run}>{extra.label}</button>)}
+        {onClose && (at === 'intro' || (flow.stage.at === 'failed' && !flow.stage.retry)) && <button type="button" className="btn btn-quiet" onClick={onClose}>Not now</button>}
       </div>
     </section>
   );
@@ -447,12 +494,21 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Text to paste on LinkedIn, with a Copy button. */
 function Paste({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setCopied(false), [text]);
+  const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
+  const copy = async () => {
+    setStatus('copying');
+    const ok = await window.api.copyText(text).catch(() => false);
+    setStatus(ok ? 'copied' : 'failed');
+  };
   return (
     <div className="guide-write">
-      <p>{text}</p>
-      <button type="button" className="btn btn-quiet btn-sm" onClick={async () => setCopied(await window.api.copyText(text).catch(() => false))}>{copied ? 'Copied' : 'Copy'}</button>
+      <div>
+        <p>{text}</p>
+        {status === 'failed' && <p role="alert" className="error">Could not copy. Select the text above and press {KEY} + C, or try again.</p>}
+      </div>
+      <button type="button" className="btn btn-quiet btn-sm" disabled={status === 'copying'} onClick={copy} aria-live="polite">
+        {status === 'copied' ? 'Copied' : status === 'copying' ? 'Copying…' : 'Copy'}
+      </button>
     </div>
   );
 }
@@ -471,7 +527,7 @@ function GuideRow({ step }: { step: ProfileStep }) {
       {step.done ? <p className="meta guide-more">Already on your profile.</p> : !done && (
         <div className="guide-more">
           <p className="sub">{step.do}</p>
-          {step.write && <Paste text={step.write} />}
+          {step.write && <Paste key={step.write} text={step.write} />}
         </div>
       )}
     </li>
@@ -533,6 +589,7 @@ function Network({ data }: { data: LinkedIn }) {
 
   const from = school ? ` from ${school}${field ? ` (${field})` : ''}` : '';
   const aim = role ? ` I am aiming for ${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${role} role.` : '';
+  const note = `Hello, I am ${first}${from}.${aim} I would be glad to connect and learn from your posts. Thank you.`;
   return (
     <section>
       <h2>Build your network</h2>
@@ -541,8 +598,8 @@ function Network({ data }: { data: LinkedIn }) {
       {companies.length > 0 && (<><h3>Companies hiring people like you</h3><ul className="rows">{companies.map((c) => <ContactRow key={c.who} contact={c} />)}</ul></>)}
       {ideas.length > 0 && (<><h3>In your field</h3><ul className="rows">{ideas.map((c) => <ContactRow key={c.who} contact={c} />)}</ul></>)}
       <h3>What to write when you connect</h3>
-      <p className="sub">A request with a short note is accepted far more often than an empty one.</p>
-      <Paste text={`Hello, I am ${first}${from}.${aim} I would be glad to connect and learn from your posts. Thank you.`} />
+      <p className="sub">Personalize this note before sending your request.</p>
+      <Paste key={note} text={note} />
     </section>
   );
 }
@@ -556,7 +613,7 @@ export function LinkedInPage() {
     return (
       <div className="view">
         <h1>LinkedIn</h1>
-        <ReadFlow onDone={(linkedin) => { void saveLinkedIn(linkedin); setReading(false); }} onClose={data ? () => setReading(false) : undefined} />
+        <ReadFlow onDone={async (linkedin) => { if (await saveLinkedIn(linkedin)) setReading(false); }} onClose={data ? () => setReading(false) : undefined} />
       </div>
     );
   }
@@ -565,28 +622,34 @@ export function LinkedInPage() {
   const stepsDone = steps.filter((step) => step.done || session.done.includes(profileStepId(step.part))).length;
   const closed = data.applications.filter((a) => /reject|not selected|closed|no longer/i.test(a.status)).length;
   const facts: [string, string][] = [
-    ['Profile views, last 7 days', data.profileViews === null ? 'Not shown' : String(data.profileViews)],
-    ['Search appearances', data.searchAppearances === null ? 'Not shown' : String(data.searchAppearances)],
+    ['Profile views, last 7 days', data.profileViews == null ? 'Not shown' : String(data.profileViews)],
+    ['Search appearances', data.searchAppearances == null ? 'Not shown' : String(data.searchAppearances)],
     ['Jobs applied to', String(data.applications.length)],
     ['Jobs LinkedIn picks for you', String((data.jobPicks ?? []).length)],
     ['Not selected or closed', String(closed)],
   ];
   return (
-    <div className="view">
-      <h1>LinkedIn</h1>
-      <p className="sub lead">Read from your LinkedIn {ago(data.readAt)}.</p>
+    <div className="view linkedin-view">
+      <header className="section-head">
+        <div>
+          <span className="page-label">Profile guide</span>
+          <h1>LinkedIn</h1>
+          <p className="sub">Last imported {ago(data.readAt)}.</p>
+        </div>
+        <button type="button" className="btn btn-quiet btn-sm" onClick={() => setReading(true)}>Read again</button>
+      </header>
 
       {profileStage(steps) === 'new' && (
         <section className="first-step">
           <h2>First, develop your profile</h2>
           <p className="sub">
-            Your LinkedIn is just getting started, so I can only guess what fits you. Do the parts below on LinkedIn; one a day is fine. Then come back, plug in your phone and let me read it again. With a fuller profile I find better jobs and give better advice.
+            Complete the steps below on LinkedIn. Then reconnect your phone and import your updates for more accurate job matches.
           </p>
-          <button type="button" className="btn btn-primary" onClick={() => setReading(true)}>I updated my profile: read it again</button>
+          <button type="button" className="btn btn-primary" onClick={() => setReading(true)}>Import profile updates</button>
         </section>
       )}
 
-      <dl className="facts facts-wide read-facts">
+      <dl className="read-facts">
         {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="num">{value}</dd></div>)}
       </dl>
 
@@ -596,7 +659,7 @@ export function LinkedInPage() {
             <h2>Organize your profile</h2>
             <span className="sub"><strong className="num">{stepsDone} of {steps.length}</strong> done</span>
           </div>
-          <p className="sub">Fill these parts in this order. Tick each one when it is on your LinkedIn. I remind you of the next one every day.</p>
+          <p className="sub">Check off each step after you update it on LinkedIn.</p>
           <ul className="rows">{steps.map((step) => <GuideRow key={step.part} step={step} />)}</ul>
         </section>
       )}
@@ -636,7 +699,6 @@ export function LinkedInPage() {
         )}
       </section>
 
-      <button type="button" className="btn btn-quiet btn-sm" onClick={() => setReading(true)}>Read again</button>
     </div>
   );
 }

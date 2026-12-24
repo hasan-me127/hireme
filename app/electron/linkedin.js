@@ -10,7 +10,6 @@ const SITE = 'https://www.linkedin.com';
 const PAGES = [
   ['profile', `${SITE}/in/me/`, 10],
   ['applied', `${SITE}/my-items/saved-jobs/?cardType=APPLIED`, 4],
-  ['archived', `${SITE}/my-items/saved-jobs/?cardType=ARCHIVED`, 3],
   ['picks', `${SITE}/jobs/collections/recommended/`, 4],
 ];
 const SIGN_IN_PATH = /^\/(login|checkpoint|uas|authwall|signup)/;
@@ -119,7 +118,7 @@ async function read(parent, report) {
     while (open() && (!(await signedIn()) || SIGN_IN_PATH.test(pathOf(w)))) await wait(1000);
     if (!open()) return { ok: false, reason: 'closed' };
 
-    const pages = {};
+    const pages = { archived: [] };
     for (const [name, url, scrolls] of PAGES) {
       report(name);
       pages[name] = await pageText(w, url, scrolls, name !== 'profile');

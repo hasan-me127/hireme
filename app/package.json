@@ -8,6 +8,7 @@
     "dev": "concurrently -k -n vite,app \"vite\" \"wait-on tcp:5173 && electron . --dev --no-sandbox\"",
     "start": "vite build && electron . --no-sandbox",
     "typecheck": "tsc --noEmit",
+    "test": "node --test",
     "build": "vite build && electron-builder",
     "build:win": "vite build && electron-builder --win",
     "build:mac": "vite build && electron-builder --mac",

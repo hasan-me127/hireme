@@ -6,8 +6,14 @@ contextBridge.exposeInMainWorld('api', {
   resetSession: () => ipcRenderer.invoke('store:resetSession'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   remind: (day, note) => ipcRenderer.invoke('reminder:show', day, note),
+  onReminderOpen: (listener) => {
+    const handler = (_event, taskId) => listener(taskId);
+    ipcRenderer.on('reminder:open', handler);
+    return () => ipcRenderer.removeListener('reminder:open', handler);
+  },
   connect: (key) => ipcRenderer.invoke('ai:connect', key),
   chat: (request) => ipcRenderer.invoke('ai:chat', request),
+  cancelSearch: () => ipcRenderer.invoke('search:cancel'),
   searchBoards: (role, where) => ipcRenderer.invoke('boards:search', role, where),
   saveLetter: (letter) => ipcRenderer.invoke('letter:save', letter),
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
@@ -27,7 +33,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   phoneState: () => ipcRenderer.invoke('phone:state'),
   phonePrepare: () => ipcRenderer.invoke('phone:prepare'),
-  phoneRead: () => ipcRenderer.invoke('phone:read'),
+  phoneRead: (device) => ipcRenderer.invoke('phone:read', device),
+  phoneCancel: () => ipcRenderer.invoke('phone:cancel'),
   onPhoneProgress: (listener) => {
     const handler = (_event, step) => listener(step);
     ipcRenderer.on('phone:progress', handler);

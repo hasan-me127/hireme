@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const linkedin = require('./linkedin');
 const phone = require('./phone');
+const { localStore, validJob } = require('./localStore');
 
 const APP_NAME = 'HireMe';
 const OLD_NAME = 'Landit'; // what the app was called up to version 1.0.1
@@ -20,32 +21,23 @@ app.setName(APP_NAME);
   if (process.argv.some((arg) => arg.startsWith('--user-data-dir'))) return; // a test or developer run with its own folder
   const now = app.getPath('userData');
   const old = path.join(app.getPath('appData'), OLD_NAME);
-  if (now === old || fs.existsSync(path.join(now, 'settings.json')) || !fs.existsSync(path.join(old, 'settings.json'))) return;
+  if (now === old || ['settings.json', 'session.json', 'personal-key.json'].some((name) => fs.existsSync(path.join(now, name)))
+    || !fs.existsSync(path.join(old, 'settings.json'))) return;
   fs.mkdirSync(now, { recursive: true });
   for (const name of ['settings.json', 'session.json', 'cover_letters', 'platform-tools']) {
     const from = path.join(old, name);
-    if (fs.existsSync(from)) fs.cpSync(from, path.join(now, name), { recursive: true });
+    if (fs.existsSync(from)) fs.cpSync(from, path.join(now, name), { recursive: true, force: false });
   }
 })();
 nativeTheme.themeSource = 'dark';
 
 const dataFile = (name) => path.join(app.getPath('userData'), name);
 
-function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
-}
-
-function writeJson(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-}
+const { settings, saveSettings, requiresPersonalKey, loadSession, saveSession, resetSession, saveLetter } = localStore(dataFile);
+let sessionGeneration = 0;
+const rankingGeneration = new WeakMap();
 
 // ── Settings and the API key ─────────────────────────────────
-const settings = () => readJson(dataFile('settings.json'), {});
-const saveSettings = (patch) => writeJson(dataFile('settings.json'), { ...settings(), ...patch });
-
 async function storeKey(key) {
   if (await safeStorage.isAsyncEncryptionAvailable()) {
     saveSettings({ key: (await safeStorage.encryptStringAsync(key)).toString('base64'), keyPlain: false });
@@ -54,17 +46,31 @@ async function storeKey(key) {
   }
 }
 
+// A search can rank several batches at once. Share only an in-flight unlock
+// for the same stored value, and drop the reference when it settles.
+let unlocking;
 async function readKey() {
   const s = settings();
+  if (!s.key && requiresPersonalKey()) throw new Error('Personal key settings unavailable');
   if (!s.key) return '';
   if (s.keyPlain) return s.key;
-  try {
-    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(s.key, 'base64'));
-    if (shouldReEncrypt) await storeKey(result);
-    return result;
-  } catch {
-    return '';
+  if (unlocking?.stored === s.key) return unlocking.promise;
+  const operation = { stored: s.key, promise: unlockKey(s.key) };
+  unlocking = operation;
+  try { return await operation.promise; }
+  finally { if (unlocking === operation) unlocking = undefined; }
+}
+
+async function unlockKey(stored) {
+  const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'));
+  if (!result?.trim()) throw new Error('Key unavailable');
+  if (settings().key !== stored) throw new Error('Key changed');
+  if (shouldReEncrypt) {
+    const encrypted = await safeStorage.encryptStringAsync(result);
+    if (settings().key !== stored) throw new Error('Key changed');
+    saveSettings({ key: encrypted.toString('base64'), keyPlain: false });
   }
+  return result;
 }
 
 // ── Opening with the computer ────────────────────────────────
@@ -89,13 +95,20 @@ function applyAutoStart(on) {
 }
 
 // ── The daily reminder: one notice a day with today's task ───
-function remind(day, note) {
-  if (settings().lastReminderDay === day || !Notification.isSupported()) return false;
+function remind(sender, day, note) {
+  const prefs = settings();
+  if (prefs.remind === false || prefs.lastReminderDay === day || !Notification.isSupported()) return false;
   saveSettings({ lastReminderDay: day });
+  const generation = sessionGeneration;
   const notice = new Notification({ title: String(note?.title || APP_NAME).slice(0, 80), body: String(note?.body || '').slice(0, 240), icon: path.join(__dirname, '..', 'assets', 'icon.png') });
   notice.on('click', () => {
-    const [win] = BrowserWindow.getAllWindows();
-    if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+    if (generation !== sessionGeneration || sender.isDestroyed()) return;
+    const win = BrowserWindow.fromWebContents(sender);
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (typeof note?.taskId === 'string') sender.send('reminder:open', note.taskId);
   });
   notice.show();
   return true;
@@ -113,7 +126,10 @@ async function getJson(url, options = {}) {
   return { ok: res.ok, status: res.status, body };
 }
 
-const apiMessage = (r) => r.body?.error?.message || r.body?.message || `The AI service answered ${r.status}`;
+function apiMessage(r) {
+  const message = r.body?.error?.message ?? r.body?.message;
+  return typeof message === 'string' && message.trim() ? message.trim() : `The AI service answered ${r.status}`;
+}
 
 async function connect(key) {
   key = String(key || '').trim();
@@ -124,17 +140,25 @@ async function connect(key) {
   } catch {
     return { ok: false, message: 'No internet, or the AI service did not answer.' };
   }
-  const models = (r.body?.data || []).map((m) => m.id).filter(Boolean);
   if (r.status === 401) return { ok: false, message: 'That key did not work. Check it and paste it again.' };
   if (!r.ok) return { ok: false, message: apiMessage(r) };
-  if (!models.includes(MODEL)) return { ok: false, message: 'This key cannot use the AI this app needs.' };
-  await storeKey(key);
+  if (!Array.isArray(r.body?.data) || !r.body.data.some((m) => m?.id === MODEL)) return { ok: false, message: 'This key cannot use the AI this app needs.' };
+  try {
+    await storeKey(key);
+  } catch {
+    return { ok: false, message: 'Could not save your key. Check your keychain and storage, then try again.' };
+  }
   return { ok: true };
 }
 
 async function relayChat(request) {
-  let { install } = settings();
-  if (!install) { install = crypto.randomUUID(); saveSettings({ install }); }
+  let install;
+  try {
+    install = settings().install;
+    if (!install) { install = crypto.randomUUID(); saveSettings({ install }); }
+  } catch {
+    return { ok: false, message: 'Could not save AI settings. Check your storage and try again.' };
+  }
   try {
     const r = await getJson(`${RELAY}/v1/chat`, {
       method: 'POST',
@@ -142,15 +166,30 @@ async function relayChat(request) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ install, ...request }),
     });
-    if (r.body?.ok === true && typeof r.body.text === 'string') return { ok: true, text: r.body.text };
+    if (r.status === 429) {
+      const reset = new Date();
+      reset.setUTCHours(24, 0, 0, 0);
+      return { ok: false, message: String(r.body?.message || 'Daily AI limit reached.'), retryAt: reset.getTime() };
+    }
+    if (r.ok && r.body?.ok === true && typeof r.body.text === 'string' && r.body.text.trim()) return { ok: true, text: r.body.text };
     return { ok: false, message: String(r.body?.message || 'The AI did not answer. Try again in a minute.') };
   } catch {
     return { ok: false, message: 'No internet, or the AI did not answer in time.' };
   }
 }
 
-async function chat({ system, user, temperature = 0.7 }) {
-  const key = await readKey();
+async function chat(sender, { system, user, temperature = 0.7, ranking }) {
+  const search = rankingGeneration.get(sender);
+  const generation = sessionGeneration;
+  let key;
+  try {
+    key = await readKey();
+  } catch {
+    return { ok: false, message: 'Unlock your system keychain or change your AI key in Settings, then try again.' };
+  }
+  // A reset can finish while the system keychain is waiting for user input.
+  if (generation !== sessionGeneration) return { ok: false, message: 'Session cleared.' };
+  if (ranking && search !== rankingGeneration.get(sender)) return { ok: false, message: 'Search stopped.' };
   if (!key && RELAY) return relayChat({ system, user, temperature });
   if (!key) return { ok: false, message: 'No API key saved.' };
   try {
@@ -211,16 +250,34 @@ function pay(text) {
   return /\d/.test(raw) ? raw : '';
 }
 
+// A malformed listing must not erase the usable rows in the same response.
+function mapJobs(rows, idField, titleField, convert) {
+  const jobs = [];
+  for (const row of rows) {
+    try {
+      const id = row?.[idField];
+      if (!(typeof id === 'string' && id.trim()) && !Number.isFinite(id)) continue;
+      if (typeof row[titleField] !== 'string') continue;
+      const job = convert(row);
+      if (!job.id || !job.title || !validJob(job)) continue;
+      const link = new URL(job.url);
+      if (link.protocol === 'https:' || link.protocol === 'http:') jobs.push({ ...job, url: link.href });
+    } catch { /* invalid row, reflected in partial below */ }
+  }
+  return { jobs, partial: jobs.length !== rows.length };
+}
+
 // bdjobs.com has no official public API. This is the address its own website uses to list jobs.
-async function bdjobs(role, place) {
-  const query = new URLSearchParams({ rpp: '20', isPro: '0', ToggleJobs: 'true', isFresher: 'false', keyword: role, pg: '1' });
+async function bdjobs(role, place, fresher = false) {
+  const query = new URLSearchParams({ rpp: '20', isPro: '0', ToggleJobs: 'true', isFresher: String(fresher), keyword: role, pg: '1' });
   if (place) query.set('location', String(place));
   const r = await getJson(`https://api.bdjobs.com/Jobs/api/JobSearch/GetJobSearch?${query}`, { headers: { Accept: 'application/json' } });
   if (!r.ok || !Array.isArray(r.body?.data)) throw new Error(`bdjobs answered ${r.status}`);
-  return [...(r.body.premiumData || []), ...r.body.data].filter((j) => j && j.Jobid && j.jobTitle).map((j) => {
+  const premium = r.body.premiumData ?? [];
+  const result = mapJobs([...(Array.isArray(premium) ? premium : []), ...r.body.data], 'Jobid', 'jobTitle', (j) => {
     const needs = [j.experience && j.experience !== 'NA' ? `Experience: ${j.experience}.` : '', j.eduRec ? `Education: ${plain(j.eduRec)}.` : ''];
     return {
-      id: `bdjobs-${j.Jobid}`,
+      id: j.Jobid ? `bdjobs-${j.Jobid}` : '',
       title: plain(j.jobTitle),
       company: plain(j.companyName),
       location: plain(j.location) || 'Bangladesh',
@@ -234,6 +291,8 @@ async function bdjobs(role, place) {
       deadline: plain(j.deadline),
     };
   });
+  if (!Array.isArray(premium)) result.partial = true;
+  return result;
 }
 
 /** Yearly pay from a worldwide board, shown per month. */
@@ -248,11 +307,12 @@ function monthlyPay(low, high, currency = 'USD') {
 
 // Three worldwide boards for remote jobs. Each asks that its jobs link back to it and name it as the source;
 // the app does both (the job title opens the board's own page, and each row names the board).
-async function jobicy(role) {
-  const r = await getJson(`https://jobicy.com/api/v2/remote-jobs?count=15&tag=${encodeURIComponent(role)}`);
-  if (!r.ok) throw new Error(`Jobicy answered ${r.status}`);
-  return (r.body?.jobs || []).map((j) => ({
-    id: `jobicy-${j.id}`,
+async function jobicy(role, worldwideDev = false) {
+  const query = worldwideDev ? 'count=50&geo=anywhere&industry=dev' : `count=15&tag=${encodeURIComponent(role)}`;
+  const r = await getJson(`https://jobicy.com/api/v2/remote-jobs?${query}`);
+  if (!r.ok || !Array.isArray(r.body?.jobs)) throw new Error(`Jobicy answered ${r.status}`);
+  return mapJobs(r.body.jobs, 'id', 'jobTitle', (j) => ({
+    id: j.id ? `jobicy-${j.id}` : '',
     title: plain(j.jobTitle),
     company: plain(j.companyName),
     location: plain(j.jobGeo) || 'Anywhere',
@@ -260,26 +320,30 @@ async function jobicy(role) {
     salary: monthlyPay(j.annualSalaryMin, j.annualSalaryMax, j.salaryCurrency || 'USD'),
     url: j.url || '',
     description: plain(j.jobExcerpt).slice(0, 300),
-    tags: [].concat(j.jobType || []).map(plain).slice(0, 4),
+    tags: [].concat(worldwideDev && j.jobLevel ? [j.jobLevel] : [], j.jobType || []).map(plain).slice(0, 4),
     source: 'Jobicy',
     posted: j.pubDate || '',
     deadline: '',
   }));
 }
 
-async function himalayas(role) {
-  const r = await getJson(`https://himalayas.app/jobs/api/search?limit=20&q=${encodeURIComponent(role)}`);
+async function himalayas(role, entryBD = false) {
+  const filters = entryBD ? '&country=BD&seniority=entry-level' : '';
+  const r = await getJson(`https://himalayas.app/jobs/api/search?limit=20&q=${encodeURIComponent(role)}${filters}`);
   if (!r.ok || !Array.isArray(r.body?.jobs)) throw new Error(`Himalayas answered ${r.status}`);
-  return r.body.jobs.slice(0, 15).map((j) => ({
-    id: `himalayas-${j.guid}`,
+  return mapJobs(r.body.jobs.slice(0, entryBD ? 20 : 15), 'guid', 'title', (j) => ({
+    id: j.guid ? `himalayas-${j.guid}` : '',
     title: plain(j.title),
     company: plain(j.companyName),
-    location: [].concat(j.locationRestrictions || []).map(plain).join(', ') || 'Worldwide',
+    // Keep the relevant country visible even when the AI sees only a short excerpt.
+    location: [].concat(j.locationRestrictions || []).map(plain)
+      .sort((a, b) => entryBD ? Number(b === 'Bangladesh') - Number(a === 'Bangladesh') : 0)
+      .join(', ') || 'Worldwide',
     remote: true,
     salary: j.salaryPeriod === 'annual' ? monthlyPay(j.minSalary, j.maxSalary, j.currency || 'USD') : '',
     url: j.applicationLink || j.guid || '',
     description: plain(j.excerpt).slice(0, 300),
-    tags: [].concat(j.employmentType || []).map(plain).slice(0, 4),
+    tags: [].concat(entryBD ? j.seniority || [] : [], j.employmentType || []).map(plain).slice(0, 4),
     source: 'Himalayas',
     posted: j.pubDate ? new Date(Number(j.pubDate) * 1000).toISOString() : '',
     deadline: '',
@@ -288,9 +352,9 @@ async function himalayas(role) {
 
 async function remotive(role) {
   const r = await getJson(`https://remotive.com/api/remote-jobs?limit=15&search=${encodeURIComponent(role)}`);
-  if (!r.ok) throw new Error(`Remotive answered ${r.status}`);
-  return (r.body?.jobs || []).map((j) => ({
-    id: `remotive-${j.id}`,
+  if (!r.ok || !Array.isArray(r.body?.jobs)) throw new Error(`Remotive answered ${r.status}`);
+  return mapJobs(r.body.jobs, 'id', 'title', (j) => ({
+    id: j.id ? `remotive-${j.id}` : '',
     title: plain(j.title),
     company: plain(j.company_name),
     location: plain(j.candidate_required_location) || 'Worldwide',
@@ -305,33 +369,75 @@ async function remotive(role) {
   }));
 }
 
-/** bdjobs in the place the user named; a place with few jobs is topped up from all of Bangladesh. */
-async function bangladesh(role, where) {
+// Keep career stage for scoring, without searching for unrelated words like "entry".
+function boardQuery(target) {
+  const role = target.trim().replace(/\s*\((?:entry[ -]level|junior|fresher|new grad(?:uate)?)\)$/i, '')
+    .replace(/^(?:junior|jr\.?|entry[ -]level|fresher|new grad(?:uate)?)\s+/i, '').trim();
+  const entry = !!role && role !== target.trim();
+  const alternate = /^software engineer$/i.test(role) ? 'Software Developer' : role;
+  return { role: role || target, entry, alternate: alternate || target };
+}
+
+async function bangladesh({ role, entry, alternate }, where, accept = () => true) {
   const place = placeCode(where);
-  const jobs = await bdjobs(role, place);
-  if (!place || jobs.length >= 10) return jobs;
-  const known = new Set(jobs.map((job) => job.id));
-  return jobs.concat((await bdjobs(role, null)).filter((job) => !known.has(job.id)));
-}
-
-/** Asks Bangladesh's biggest portal and three worldwide boards at once, then mixes them so no board fills the list alone. */
-async function searchBoards(role, where) {
-  const answers = await Promise.allSettled([bangladesh(role, where), jobicy(role), remotive(role), himalayas(role)]);
-  const lists = answers.map((answer) => (answer.status === 'fulfilled' ? answer.value : []));
-  const jobs = [];
-  for (let i = 0; lists.some((list) => i < list.length); i += 1) {
-    for (const list of lists) if (i < list.length) jobs.push(list[i]);
+  // Use the second request for a graduate search when appropriate. Keep
+  // the first page even if that narrower query fails, and vice versa.
+  let local;
+  try {
+    local = await bdjobs(role, place);
+  } catch (error) {
+    if (!entry) throw error;
+    local = { jobs: [], partial: true };
   }
-  return { ok: answers.some((answer) => answer.status === 'fulfilled'), jobs };
+  const jobs = local.jobs.filter(accept);
+  if (!entry && (!place || jobs.length >= 10)) return local;
+  const known = new Set(jobs.map((job) => job.id));
+  try {
+    const extra = await bdjobs(entry ? alternate : role, null, entry);
+    return { jobs: jobs.concat(extra.jobs.filter((job) => accept(job) && !known.has(job.id))), partial: local.partial || extra.partial };
+  } catch {
+    return { jobs, partial: true };
+  }
 }
 
-function saveLetter({ title, company, url, text }) {
-  const dir = dataFile('cover_letters');
-  fs.mkdirSync(dir, { recursive: true });
-  const safe = String(company || 'company').replace(/[^\p{L}\p{N}_ ]/gu, '').trim().replace(/\s+/g, '_') || 'company';
-  const file = path.join(dir, `${safe}.txt`);
-  fs.writeFileSync(file, `Job: ${title} at ${company}\nURL: ${url || ''}\n${'-'.repeat(50)}\n\n${text}\n`, 'utf8');
-  return file;
+// Boards can include unrelated paid placements and remote jobs with country
+// restrictions. Apply these checks only to the targeted early-career search.
+function softwareOpening(job) {
+  const title = job.title;
+  if (/\b(sales|marketing|business development|real estate|civil|recruiter|product manager)\b/i.test(title)) return false;
+  if (/\b(senior|sr|principal|lead|staff|manager|director)\b/i.test(title)
+    && !/\b(junior|jr|intern|trainee|graduate)\b/i.test(title)) return false;
+  if (job.source === 'Jobicy' && job.tags.some(tag => /^senior$/i.test(tag))) return false;
+  if (job.remote && job.source !== 'bdjobs.com'
+    && !/\b(worldwide|anywhere|bangladesh|asia|apac|global)\b/i.test(job.location)) return false;
+  return /\b(software|developer|programmer|front[ -]?end|back[ -]?end|full[ -]?stack|swe|open source contributor|coding|sdet|qa engineer|test automation|(?:ai|machine learning|web|mobile|android|ios) (?:agent )?engineer)\b/i.test(title);
+}
+
+/** Mix sources so no board fills the list alone. */
+async function searchBoards(role, where) {
+  const query = boardQuery(role);
+  const focused = query.entry && /^software (engineer|developer)$/i.test(query.role)
+    && (placeCode(where) != null || /\bbangladesh\b/i.test(where));
+  const answers = await Promise.allSettled(focused ? [
+    bangladesh(query, where, softwareOpening), jobicy(query.alternate, true), remotive(query.role),
+    himalayas('engineer', true), himalayas('developer', true),
+  ] : [
+    bangladesh(query, where), jobicy(query.alternate), remotive(query.role), himalayas(query.entry ? 'Junior ' + query.role : query.role),
+  ]);
+  const partial = answers.some((answer) => answer.status === 'rejected' || answer.value.partial);
+  const lists = answers.map((answer) => (answer.status === 'fulfilled' ? answer.value.jobs : []));
+  const jobs = [];
+  const seen = new Set();
+  for (let i = 0; lists.some((list) => i < list.length); i += 1) {
+    for (const list of lists) {
+      const job = list[i];
+      if (!job || seen.has(job.id) || (focused && !softwareOpening(job))) continue;
+      seen.add(job.id);
+      jobs.push(job);
+    }
+  }
+  // An incomplete empty search cannot establish that all previous matches disappeared.
+  return { ok: jobs.length > 0 || !partial, jobs, partial };
 }
 
 const openExternal = (url) => { if (/^https?:\/\//i.test(String(url))) shell.openExternal(url); };
@@ -339,7 +445,7 @@ const openExternal = (url) => { if (/^https?:\/\//i.test(String(url))) shell.ope
 // ── IPC ──────────────────────────────────────────────────────
 ipcMain.handle('store:load', async () => {
   const s = settings();
-  const ownKey = Boolean(await readKey());
+  const ownKey = requiresPersonalKey();
   return {
     aiReady: ownKey || Boolean(RELAY),
     ownKey,
@@ -347,23 +453,38 @@ ipcMain.handle('store:load', async () => {
     remind: s.remind !== false,
     autoStart: s.autoStart !== false,
     sounds: s.sounds !== false,
-    session: readJson(dataFile('session.json'), null),
+    session: loadSession(),
   };
 });
-ipcMain.handle('store:saveSession', (_e, session) => { writeJson(dataFile('session.json'), session); return true; });
-ipcMain.handle('store:resetSession', () => { fs.rmSync(dataFile('session.json'), { force: true }); return true; });
+ipcMain.handle('store:saveSession', (_e, session) => { saveSession(session); return true; });
+ipcMain.handle('store:resetSession', async () => {
+  sessionGeneration++;
+  await phone.cancel();
+  resetSession();
+  return true;
+});
 ipcMain.handle('settings:set', (_e, patch) => {
   const allowed = {};
   for (const name of ['autoSearch', 'remind', 'autoStart', 'sounds']) {
     if (typeof patch?.[name] === 'boolean') allowed[name] = patch[name];
   }
-  saveSettings(allowed);
-  if ('autoStart' in allowed) applyAutoStart(allowed.autoStart);
+  if ('autoStart' in allowed) {
+    const previous = settings().autoStart !== false;
+    applyAutoStart(allowed.autoStart);
+    try { saveSettings(allowed); }
+    catch (error) {
+      applyAutoStart(previous);
+      throw error;
+    }
+  } else saveSettings(allowed);
   return true;
 });
-ipcMain.handle('reminder:show', (_e, day, note) => remind(String(day || ''), note));
+ipcMain.handle('reminder:show', (event, day, note) => remind(event.sender, String(day || ''), note));
 ipcMain.handle('ai:connect', (_e, key) => connect(key));
-ipcMain.handle('ai:chat', (_e, request) => chat(request));
+ipcMain.handle('search:cancel', ({ sender }) => {
+  rankingGeneration.set(sender, (rankingGeneration.get(sender) ?? 0) + 1);
+});
+ipcMain.handle('ai:chat', ({ sender }, request) => chat(sender, request));
 ipcMain.handle('boards:search', (_e, role, where) => searchBoards(String(role || ''), String(where || '')));
 ipcMain.handle('letter:save', (_e, letter) => saveLetter(letter));
 ipcMain.handle('open:url', (_e, url) => openExternal(url));
@@ -413,7 +534,12 @@ if (!app.requestSingleInstanceLock()) {
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
   app.whenReady().then(() => {
-    applyAutoStart(settings().autoStart !== false);
+    let startup;
+    try { startup = settings(); } catch { /* store:load reports this and offers retry */ }
+    if (startup) {
+      try { applyAutoStart(startup.autoStart !== false); }
+      catch { console.warn('Could not apply the login preference. Try changing it in Settings.'); }
+    }
     createWindow();
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

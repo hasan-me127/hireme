@@ -6,10 +6,21 @@ builds your profile, searches bdjobs.com for Bangladesh and three worldwide
 remote boards (Jobicy, Remotive, Himalayas), rates each job,
 writes cover letters and makes a 90-day plan. It searches again on its own every 6 hours while open.
 
+On **Jobs**, type words from a job title, company or location to narrow the list. For example,
+`engineer Dhaka` finds jobs matching both words, even across different fields. Select **Remote only**
+to show listings marked as remote. Filtering keeps the original order and works locally without using
+an AI request.
+
 Your LinkedIn is all it needs, and it is read from **your Android phone on a USB cable**: the app sees the phone,
 shows how to turn on USB debugging when it is off, then opens LinkedIn on the phone and reads three pages itself.
 It only scrolls. The first time it downloads Google's adb tool (about 10 MB). When something is in the way
 (a locked or dark screen, a pulled cable, another app in front) the app names it.
+
+Check the name and role on the import preview before selecting **Continue**.
+**Read again** starts a fresh phone read. **Discard import** drops the preview.
+If analysis fails, **Retry analysis** resends the same pages to the AI without reading
+the phone again. Leaving the import screen clears those pages from the retry flow.
+An interrupted read may require closing the keyboard or signing in again on the phone.
 
 Two older ways are still in the code but no screen offers them: copying the pages from the user's own browser, and a
 LinkedIn sign-in window inside the app. iPhones cannot be read.
@@ -24,6 +35,26 @@ npm install
 npm start        # builds the page and opens the app
 npm run dev      # same, with live reload while you edit
 ```
+
+### Offline checks
+
+Run `npm run typecheck` and `npm test` from `app` with Node 22.18 or newer.
+Tests use synthetic profiles, job boards, USB devices, AI responses and local storage.
+For the renderer tests, use an environment with Python Playwright and its Chromium browser already installed.
+
+```bash
+./node_modules/.bin/vite build
+python3 tests/renderer.py
+```
+
+The browser tests serve the build from disk, block external requests and simulate Electron IPC.
+They exercise cancellation, saving and retrying, job and letter matching, plan progress,
+profile updates, search timing, reminder navigation, keyboard confirmation and clipboard failures.
+
+Pausing the job hunt cancels pending searches. Turning off automatic search stops a
+background search while still allowing **Search now**. Requests already sent to a
+provider can finish, but cancelled results will not replace your jobs. If you leave
+the Jobs page while a letter is being drafted, find the finished draft under Letters.
 
 If the app does not open after `npm install`, the Electron download was skipped. Run `node node_modules/electron/install.js` once.
 
@@ -93,4 +124,11 @@ It is a small jointed figure drawn in SVG and moved by code in `src/components/C
 - `src/services/sound.ts` and `assets/voice/`: the helper's spoken lines (11 small files) and when each is said.
 - `src/services/today.ts`: the task of the day, which the daily reminder shows.
 - `src/`: the screens (React + TypeScript). `styles/globals.css` holds the colours, type and button rules.
-- Saved data: profile, jobs and plan in `session.json`, letters as text files in `cover_letters/`, both in the app's user data folder.
+- The app stores your profile, jobs, letters and plan in `session.json` in its user data folder.
+  Each export has a unique name in `cover_letters/`. Start over clears the session and keeps exported files.
+  If saving fails, keep the app open and use Retry saving after fixing the local storage problem.
+  If loading fails, preserve the original files and restore a readable copy before retrying.
+- When the app sees a personal key in `settings.json`, it records that choice in `personal-key.json`.
+  This marker contains no key. If the key is missing or locked, AI requests pause until you
+  unlock the keychain or replace the key. If both files are lost, or the key disappeared
+  before this version first ran, the app has no record of the choice and defaults to the relay.

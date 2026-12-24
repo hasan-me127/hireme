@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SEARCH_EVERY_HOURS, useStore } from '../App';
 import { speak } from '../services/sound';
 import './Setup.css';
@@ -13,7 +13,7 @@ export function KeyForm({ onConnected }: { onConnected(): void }) {
   const [error, setError] = useState('');
 
   const submit = async () => {
-    if (checking) return;
+    if (checking || !key.trim()) return;
     setChecking(true);
     setError('');
     const problem = await connect(key);
@@ -24,9 +24,11 @@ export function KeyForm({ onConnected }: { onConnected(): void }) {
 
   return (
     <div className="keyform">
+      <label className="keyform-label" htmlFor="ai-key">Zhipu AI key</label>
       <div className="keyform-row">
         <input
           className="input"
+          id="ai-key"
           type="password"
           autoFocus
           placeholder="Paste your Zhipu AI (GLM) key"
@@ -39,7 +41,7 @@ export function KeyForm({ onConnected }: { onConnected(): void }) {
           {checking ? 'Checking…' : 'Connect'}
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <p className="meta">
         The key is saved on this computer only.{' '}
         <button type="button" className="link" onClick={() => void window.api.openUrl(KEY_SITE)}>Get a free key at open.bigmodel.cn</button>
@@ -51,14 +53,39 @@ export function KeyForm({ onConnected }: { onConnected(): void }) {
 export function Settings() {
   const { settings, setAutoSearch, setOption, startOver } = useStore();
   const [changingKey, setChangingKey] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const [folderError, setFolderError] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
   const [linkedIn, setLinkedIn] = useState(false);
-  useEffect(() => { void window.api.linkedinSignedIn().then(setLinkedIn); }, []);
-  const signOut = async () => { await window.api.linkedinSignOut(); setLinkedIn(false); };
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
+  const checkSession = async () => {
+    setCheckingSession(true);
+    try {
+      setLinkedIn(await window.api.linkedinSignedIn());
+      setSessionError(false);
+    } catch {
+      setSessionError(true);
+    } finally {
+      setCheckingSession(false);
+    }
+  };
+  useEffect(() => { void checkSession(); }, []);
+  const signOut = async () => {
+    setCheckingSession(true);
+    const ok = await window.api.linkedinSignOut().catch(() => false);
+    setCheckingSession(false);
+    setSignOutError(!ok);
+    if (ok) setLinkedIn(false);
+  };
+  const openLetters = async () => {
+    // Electron's openPath returns an empty string on success.
+    setFolderError(await window.api.openLetters().catch(() => 'failed') !== '');
+  };
 
   return (
     <div className="view">
-      <h1>Settings</h1>
+      <header><span className="page-label">Preferences</span><h1>Settings</h1></header>
 
       <ul className="settings">
         <li>
@@ -107,13 +134,20 @@ export function Settings() {
           </div>
         </li>
 
+        {sessionError && (
+          <li>
+            <p role="alert">Could not check your LinkedIn sign-in.</p>
+            <button type="button" className="btn btn-quiet btn-sm" disabled={checkingSession} onClick={() => void checkSession()}>Check again</button>
+          </li>
+        )}
         {linkedIn && (
           <li>
             <div>
               <h2>LinkedIn</h2>
               <p className="sub">You signed in to LinkedIn inside this app with an older version. It is no longer needed.</p>
             </div>
-            <button type="button" className="btn btn-quiet btn-sm" onClick={() => void signOut()}>Sign out</button>
+            <button type="button" className="btn btn-quiet btn-sm" disabled={checkingSession} onClick={() => void signOut()}>Sign out</button>
+            {signOutError && <p className="settings-wide error" role="alert">Sign out failed. Try again.</p>}
           </li>
         )}
 
@@ -122,7 +156,8 @@ export function Settings() {
             <h2>Cover letters</h2>
             <p className="sub">Every letter is also saved as a text file.</p>
           </div>
-          <button type="button" className="btn btn-quiet btn-sm" onClick={() => void window.api.openLetters()}>Open folder</button>
+          <button type="button" className="btn btn-quiet btn-sm" onClick={() => void openLetters()}>Open folder</button>
+          {folderError && <p className="settings-wide error" role="alert">Could not open the letters folder. Check folder permissions and try again.</p>}
         </li>
 
         <li>
@@ -130,16 +165,15 @@ export function Settings() {
             <h2>Start over</h2>
             <p className="sub">Clears your profile, jobs, letter list and plan. Letter files stay.</p>
           </div>
-          <button type="button" className="btn btn-quiet btn-sm" onClick={() => setConfirming(true)} disabled={confirming}>Start over</button>
-          {confirming && (
-            <div className="settings-wide confirm" role="alertdialog" aria-label="Start over">
-              <p>Clear everything and read your LinkedIn again?</p>
+          <button type="button" className="btn btn-quiet btn-sm" onClick={() => confirmation.current?.showModal()}>Start over</button>
+          <dialog ref={confirmation} className="confirm" aria-labelledby="reset-title" aria-describedby="reset-detail">
+            <h2 id="reset-title">Start over?</h2>
+            <p id="reset-detail">This clears your profile, jobs, letter list and plan. Exported letter files and settings stay on this computer.</p>
+            <div className="actions">
+              <button type="button" className="btn btn-quiet btn-sm" onClick={() => confirmation.current?.close()}>Cancel</button>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => void startOver()}>Yes, clear it</button>
-              <button type="button" className="confirm-close" onClick={() => setConfirming(false)} aria-label="Close">
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-              </button>
             </div>
-          )}
+          </dialog>
         </li>
       </ul>
     </div>

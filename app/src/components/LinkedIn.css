@@ -1,6 +1,15 @@
 /* Numbered advice on the LinkedIn page. */
-.steps { display: flex; flex-direction: column; gap: 10px; counter-reset: step; }
-.steps li { position: relative; padding-left: 38px; counter-increment: step; }
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  counter-reset: step;
+}
+.steps li {
+  position: relative;
+  padding-left: 38px;
+  counter-increment: step;
+}
 .steps li::before {
   content: counter(step);
   position: absolute;
@@ -18,21 +27,211 @@
   font-variant-numeric: tabular-nums;
 }
 
-.read-flow { max-width: 60ch; }
-.read-flow .actions { margin-top: 6px; }
-.facts-wide.read-facts dt { width: 210px; }
+.read-flow {
+  overflow-wrap: anywhere;
+  max-width: 60ch;
+}
+.read-flow .actions {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.facts-wide.read-facts dt {
+  width: 210px;
+}
 
-.applied { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
-.applied .sub { flex: none; }
-.first-step { padding: 18px 20px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--raised); }
-.first-step .btn { margin-top: 14px; align-self: flex-start; }
-.applied .btn, .applied .actions { flex: none; }
-.view section h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 700; color: var(--text-3); }
+.applied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+}
+.applied .sub {
+  flex: none;
+}
+.first-step {
+  padding: 18px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+}
+.first-step .btn {
+  margin-top: 14px;
+  align-self: flex-start;
+}
+.applied .btn,
+.applied .actions {
+  flex: none;
+}
+.view section h3 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-3);
+}
 
 /* The profile guide: a tick row, then what to do and the text to paste, lined up under the label. */
-.guide .check { padding-bottom: 6px; font-weight: 700; }
-.guide-more { padding: 0 0 14px 34px; max-width: 68ch; }
-.guide-more .sub { margin: 0; }
-.guide-write { display: flex; align-items: flex-start; gap: 12px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
-.guide-write p { flex: 1; margin: 0; white-space: pre-wrap; }
-.guide-write .btn { flex: none; }
+.guide .check {
+  padding-bottom: 6px;
+  font-weight: 700;
+}
+.guide-more {
+  padding: 0 0 14px 34px;
+  max-width: 68ch;
+}
+.guide-more .sub {
+  margin: 0;
+}
+.guide-write {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--raised);
+}
+.guide-write > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.guide-write p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.guide-write .btn {
+  flex: none;
+}
+
+/* LinkedIn guidance and import */
+.read-flow {
+  max-width: 760px;
+  padding: 28px;
+  border: 1px solid #dfe9e1;
+  border-radius: 16px;
+  background: #fff;
+}
+.read-flow h2 {
+  margin-bottom: 12px;
+  font-size: 23px;
+  letter-spacing: -0.02em;
+}
+.read-flow > .sub,
+.read-flow > .meta {
+  max-width: 62ch;
+  line-height: 1.6;
+}
+.read-flow .actions {
+  margin-top: 22px;
+}
+.steps {
+  gap: 14px;
+  margin: 16px 0;
+}
+.steps li {
+  min-height: 28px;
+  padding: 3px 0 3px 42px;
+  line-height: 1.5;
+}
+.steps li::before {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #e4f2e9;
+  color: #126453;
+  font-size: 12px;
+}
+.first-step {
+  padding: 24px;
+  border-color: #d5e9d9;
+  border-radius: 16px;
+  background: #edf7ef;
+}
+.first-step h2 {
+  color: #1e4b39;
+}
+.read-facts {
+  padding: 8px 20px;
+  border: 1px solid #e1eae3;
+  border-radius: 14px;
+  background: #fff;
+}
+.applied {
+  padding: 16px;
+}
+.guide {
+  padding: 15px 16px;
+}
+.guide .check {
+  color: #20372e;
+}
+.guide-write {
+  padding: 16px;
+  border-color: #dce9df;
+  border-radius: 12px;
+  background: #f5f9f5;
+  line-height: 1.55;
+}
+.view section h3 {
+  color: #526b5e;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+@media (max-width: 560px) {
+  .read-flow {
+    padding: 20px;
+  }
+  .applied {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .guide-write {
+    flex-wrap: wrap;
+  }
+}
+.linkedin-view header {
+  align-items: center;
+}
+.linkedin-view header p {
+  margin-top: 8px;
+}
+.linkedin-view > section:not(.first-step) {
+  padding: 24px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.read-facts {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 20px 0;
+  margin: 0;
+}
+.read-facts div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 0 16px;
+  gap: 6px;
+}
+.read-facts div + div {
+  border-left: 1px solid var(--line);
+}
+.read-facts dt {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.read-facts dd {
+  margin: 0;
+  color: var(--blue);
+  font-size: 22px;
+  font-weight: 900;
+}
+@media (max-width: 850px) {
+  .read-facts {
+    grid-template-columns: repeat(3, 1fr);
+    row-gap: 18px;
+  }
+}

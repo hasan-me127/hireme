@@ -12,6 +12,8 @@
 .buddy [data-prop] { opacity: 0; transition: opacity 0.22s ease; }
 .buddy[data-mood='looking'] [data-prop='lens'],
 .buddy[data-mood='scrolling'] [data-prop='phone'],
+.buddy[data-mood='scrolling'] [data-prop='finger'],
+.buddy[data-mood='thinking'] [data-prop='finger'],
 .buddy[data-mood='running'] [data-prop='dashes'],
 .buddy[data-mood='thinking'] [data-prop='dots'],
 .buddy[data-mood='typing'] [data-prop='seat'],
@@ -88,4 +90,30 @@
 
 @media (prefers-reduced-motion: reduce) {
   .buddy [data-prop] *, .buddy [data-prop] { animation: none !important; }
+}
+
+/* The dashboard crops a dedicated portrait so the face stays readable in
+   the helper indicator even when the stage character is running or seated. */
+.buddy-portrait { display: none; }
+
+.helper .stage .buddy {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.helper .stage .buddy-scene { display: none; }
+.helper .stage .buddy-portrait { display: block; }
+.helper .stage { background: #dfeee4; }
+
+.buddy [data-prop='dashes'] path { stroke: #8eb8a6; }
+.buddy [data-prop='sweat'] path { fill: #8eb8a6; }
+.buddy [data-prop='dots'] circle { fill: #e4ab65; }
+.buddy [data-prop='sparks'] path { stroke: #d8623f; }
+
+@media (prefers-reduced-motion: reduce) {
+  .buddy [data-prop] { transition: none; }
+  .buddy[data-mood='celebrating'] [data-prop='confetti'] rect {
+    transform: translateY(45px);
+  }
 }
