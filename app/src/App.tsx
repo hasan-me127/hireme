@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Mood } from './components/Character';
 import { Onboarding } from './components/Questionnaire';
 import { Shell } from './components/Dashboard';
-import { buildProfile, buildRoadmap, isEarly, writeLetter, type Job, type LinkedIn, type Session } from './services/aiClient';
+import { buildProfile, buildRoadmap, isEarly, isStrongMatch, writeLetter, type Job, type LinkedIn, type Session } from './services/aiClient';
 import { useLocalSave } from './services/useLocalSave';
 import { findJobs, restoreJobIds } from './services/jobSearch';
 import { setSounds, speak } from './services/sound';
@@ -174,7 +174,7 @@ export function App() {
         say('idle', `Found ${jobs.length} jobs.${missing}${unrated}`);
         return false;
       }
-      const strong = jobs.filter((job) => (job.fit ?? 0) >= 8).length;
+      const strong = jobs.filter(isStrongMatch).length;
       speak(!jobs.length ? 'nothing' : isEarly(profile, sessionRef.current.linkedin) ? 'foundEarly' : 'found');
       if (!jobs.length) say('tired', `Nothing for “${profile.target_role}” right now.`, 'You can search again anytime.');
       else if (jobs.some((job) => job.fit == null)) say('idle', `AI scored ${jobs.filter(job => job.fit != null).length} of ${jobs.length} jobs. The rest are unrated.`);

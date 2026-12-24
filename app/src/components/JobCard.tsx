@@ -1,5 +1,5 @@
 import { useStore } from '../App';
-import { isEarly, type Job } from '../services/aiClient';
+import { isEarly, isStrongMatch, type Job } from '../services/aiClient';
 import { ago } from '../services/jobSearch';
 import './JobCard.css';
 
@@ -19,7 +19,10 @@ export function JobRow({ job }: { job: Job }) {
   const location = place(job.location);
   const where =
     job.remote && !/\bremote\b/i.test(location) ? ['Remote', location].filter(Boolean).join(' · ') : location;
-  const strong = !early && (job.fit ?? 0) >= 8;
+  const strong = isStrongMatch(job);
+  const scoreLabel = early
+    ? strong ? 'Within reach' : 'Reachability'
+    : strong ? 'Strong fit' : 'Fit score';
   const initials =
     job.company
       .trim()
@@ -58,14 +61,14 @@ export function JobRow({ job }: { job: Job }) {
         <div
           className={strong ? 'job-fit strong' : 'job-fit'}
           aria-label={
-            job.fit != null ? `${early ? 'Within reach' : 'Fit'} ${job.fit} out of 10` : 'Not rated'
+            job.fit != null ? `${scoreLabel} ${job.fit} out of 10` : 'Not rated'
           }
         >
           <span>
             {job.fit ?? '–'}
             <small>/10</small>
           </span>
-          <em>{job.fit == null ? 'Not rated' : strong ? 'Strong fit' : early ? 'Within reach' : 'Fit score'}</em>
+          <em>{job.fit == null ? 'Not rated' : scoreLabel}</em>
         </div>
         {hasLetter ? (
           <button type="button" className="btn btn-quiet btn-sm" onClick={() => openLetter(job.id)}>

@@ -1,7 +1,7 @@
 {
   "name": "hireme",
   "productName": "HireMe",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "HireMe: a job search helper that stays with you until you are hired",
   "main": "electron/main.js",
   "scripts": {

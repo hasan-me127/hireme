@@ -29,6 +29,11 @@ with sync_playwright() as p:
             profileSteps:['guide','replace'].includes(mode)?[{part:'About',do:'Introduce yourself',done:false}]:[],jobPicks:picks}:null}
         if(['clipboard','reading'].includes(mode))data.letters=['First','Second'].map(title=>({jobId:title,title,company:'Sample',text:title}))
         if(mode==='workspace')data.jobs=[{...job,fit:5,why:'A possible fit'}, {...job,id:'b',title:'Remote Analyst',fit:9,remote:true}]
+        if(mode==='earlyScores'){
+          profile.experience_years=0
+          profile.readiness_score=3
+          data.jobs=[8,7,null].map((fit,i)=>({...job,id:String(i),fit}))
+        }
         window.copies=[]
         window.reads=0
         window.stops=0
@@ -436,6 +441,15 @@ with sync_playwright() as p:
         print('PASS first profile survives search quota without an extra plan call')
         page.set_viewport_size({'width':960,'height':640})
         page.emulate_media(reduced_motion='reduce')
+        start('earlyScores')
+        expect(page.locator('.job-fit em')).to_have_text(['Within reach','Reachability','Not rated'])
+        expect(page.locator('.job-fit.strong')).to_have_count(1)
+        expect(page.get_by_label('Within reach 8 out of 10')).to_be_visible()
+        expect(page.get_by_label('Reachability 7 out of 10')).to_be_visible()
+        click('Today')
+        expect(page.locator('.metrics dd').nth(1)).to_have_text('1')
+        print('PASS early career scores agree with dashboard at the threshold')
+
         start('workspace')
         expect(page.locator('main h1')).to_be_focused()
         titles=page.locator('.job-title')

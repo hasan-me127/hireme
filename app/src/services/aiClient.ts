@@ -339,6 +339,10 @@ export function isEarly(profile: Profile | null, linkedin: LinkedIn | null): boo
   return profile.experience_years === 0 && (linkedin ? linkedin.skills.length === 0 && linkedin.experience.length === 0 : profile.readiness_score <= 3);
 }
 
+export function isStrongMatch(job: Job): boolean {
+  return (job.fit ?? 0) >= 8;
+}
+
 const BATCH = 25;
 // Bound relay use per search. On subsequent searches only missing or
 // changed rows consume the four requests, so larger pools can progress.

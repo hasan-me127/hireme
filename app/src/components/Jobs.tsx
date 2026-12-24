@@ -45,7 +45,7 @@ export function Jobs() {
               <span> {jobs.length === 1 ? 'opportunity' : 'opportunities'} found</span>
             </div>
             <p>
-              {early ? 'Scores estimate reachability within a year.' : 'Fit scores are out of 10, based on your profile.'}
+              {early ? 'Scores estimate reachability within a year. Jobs scoring 8/10 or higher are within reach.' : 'Fit scores are out of 10, based on your profile.'}
               {scored < jobs.length && ` AI scored ${scored} of ${jobs.length} jobs.`}
             </p>
           </div>

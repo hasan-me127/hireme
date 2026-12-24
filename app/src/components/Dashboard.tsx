@@ -4,7 +4,7 @@ import { JobRow } from './JobCard';
 import { LinkedInPage } from './LinkedIn';
 import { Settings } from './Setup';
 import { Brand, SEARCH_EVERY_HOURS, useStore, type View } from '../App';
-import { isEarly } from '../services/aiClient';
+import { isEarly, isStrongMatch } from '../services/aiClient';
 import { Jobs } from './Jobs';
 import { Plan, Profile, Letters } from './Career';
 import { Landscape } from './Landscape';
@@ -12,8 +12,6 @@ import { Check, Empty } from './Elements';
 import { ago } from '../services/jobSearch';
 import { profileStage, profileStepId, todayTask } from '../services/today';
 import './Dashboard.css';
-
-const STRONG_FIT = 8;
 
 const icon = (children: ReactNode) => (
   <svg
@@ -243,7 +241,7 @@ function Today() {
   const hired = session.status === 'hired';
   const early = isEarly(session.profile, session.linkedin);
 
-  const strong = session.jobs.filter((job) => (job.fit ?? 0) >= STRONG_FIT).length;
+  const strong = session.jobs.filter(isStrongMatch).length;
   const completed = wins.filter((_, i) => session.done.includes(`quick:${i}`)).length;
   return (
     <div className="view today">
