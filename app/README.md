@@ -82,9 +82,11 @@ One command on a Linux computer builds all four files into `app/release/`:
 - The file names carry no version, so the links in the main README always give the newest release.
 - For GitHub releases, update the app and lockfile versions on `main`. Pushing that same commit to
   `release/vX.Y.Z` starts the release workflow and **publishes automatically** after the checks pass.
-  GitHub Actions builds on each target platform, tests packaged onboarding and signs Mac apps
+  GitHub Actions builds on Windows, Linux and Intel Macs, tests packaged onboarding and signs Mac apps
   ad hoc with `codesign`. It checks the four draft downloads against SHA256SUMS before publication.
-  The Linux script above remains available for local cross-builds.
+  The workflow uses the existing arm64 download name for a universal Mac build. It verifies
+  both architectures in the app and its helpers, then tests startup on Intel.
+  The Linux script above remains available for local cross-builds with separate Mac architectures.
 
 ## The AI relay
 

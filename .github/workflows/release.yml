@@ -23,9 +23,9 @@ jobs:
             target: win
             arch: x64
             asset: HireMe-win-x64.exe
-          - os: macos-26
+          - os: macos-26-intel
             target: mac
-            arch: arm64
+            arch: universal
             asset: HireMe-mac-arm64.zip
           - os: macos-26-intel
             target: mac
@@ -71,7 +71,17 @@ jobs:
               ditto -c -k --keepParent "$bundle" "release/$ASSET"
               ditto -x -k "release/$ASSET" "$RUNNER_TEMP/unpacked"
               app="$RUNNER_TEMP/unpacked/HireMe.app"
-              codesign --verify --deep --strict "$app"
+              codesign --verify --all-architectures --deep --strict "$app"
+              if [[ "$ARCH" == universal ]]; then
+                # Verify the delivered app, including helper processes and frameworks.
+                lipo "$app/Contents/MacOS/HireMe" -verify_arch arm64 x86_64
+                while IFS= read -r -d '' binary; do
+                  if [[ "$(file -b "$binary")" == *Mach-O* ]]; then
+                    lipo "$binary" -verify_arch arm64 x86_64
+                    echo "Verified both architectures in ${binary##*/}"
+                  fi
+                done < <(find "$app" -type f -print0)
+              fi
               test "$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)" = "${GITHUB_REF_NAME#release/v}"
               node scripts/smoke-package.mjs "$app/Contents/MacOS/HireMe"
               ;;
@@ -118,7 +128,7 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "HireMe $tag" \
-            --notes "Redesigned workspace, improved Android import recovery, targeted entry-level job searches, reusable AI rankings and better local saving. Choose the Mac ZIP for your processor. Mac builds are ad-hoc signed and not notarized. Windows is unsigned. SHA256SUMS lists all four downloads." \
+            --notes "Redesigned workspace, improved Android import recovery, targeted entry-level job searches, reusable AI rankings and better local saving. The arm64 ZIP is universal (Apple silicon and Intel). The smaller x64 ZIP is Intel-only. Both Mac downloads were launch-tested on Intel. Apple silicon startup was not tested on hardware. Mac builds are ad-hoc signed and not notarized. Windows is unsigned. SHA256SUMS lists all four downloads." \
             "${files[@]}" SHA256SUMS
           gh release download "$tag" --dir verify
           (cd verify && sha256sum -c ../SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS)

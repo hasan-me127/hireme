@@ -31,6 +31,8 @@ The screenshots below show fictional example data.
 | Mac with an Intel chip | [HireMe-mac-x64.zip](https://github.com/hasan-me127/hireme/releases/latest/download/HireMe-mac-x64.zip) |
 | Linux | [HireMe-linux-x86_64.AppImage](https://github.com/hasan-me127/hireme/releases/latest/download/HireMe-linux-x86_64.AppImage) |
 
+In v1.1.0, the `arm64` ZIP is a universal app for both Apple silicon and Intel Macs. The smaller `x64` ZIP is for Intel only. The release workflow tests both downloads on Intel. Apple silicon startup has not been verified on hardware.
+
 The Mac files need macOS 13 or newer. Not sure which Mac you have? Open the Apple menu and press "About This Mac". "Chip: Apple M1" (or M2, M3, M4) means an Apple chip. "Processor: Intel" means Intel.
 
 ## Open it the first time
