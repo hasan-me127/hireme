@@ -1,7 +1,7 @@
 name: HireMe desktop release
 on:
   push:
-    branches: ['release/v*']
+    branches: ['release/**']
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
 
 jobs:
   package:
-    if: github.repository == 'hasan-me127/hireme' && !github.event.deleted
+    if: github.repository == 'hasan-me127/hireme' && startsWith(github.ref, 'refs/heads/release/v') && github.event.deleted == false
     strategy:
       fail-fast: false
       matrix:
@@ -116,10 +116,12 @@ jobs:
           files=(HireMe-win-x64.exe HireMe-mac-arm64.zip HireMe-mac-x64.zip HireMe-linux-x86_64.AppImage)
           sha256sum "${files[@]}" > SHA256SUMS
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "HireMe $tag" \
             --notes "Redesigned workspace, improved Android import recovery, targeted entry-level job searches, reusable AI rankings and better local saving. Choose the Mac ZIP for your processor. Mac builds are ad-hoc signed and not notarized. Windows is unsigned. SHA256SUMS lists all four downloads." \
             "${files[@]}" SHA256SUMS
           gh release download "$tag" --dir verify
           (cd verify && sha256sum -c ../SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS)
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
           gh release edit "$tag" --draft=false --latest
