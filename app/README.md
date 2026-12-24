@@ -80,7 +80,11 @@ One command on a Linux computer builds all four files into `app/release/`:
   (or pass its path: `RCODESIGN=/path/to/rcodesign npm run release`). They are not notarized by Apple, so macOS still asks the user to allow them once.
 - The Windows file is the `portable` kind because the usual installer (`nsis`) cannot be built on Linux without Wine.
 - The file names carry no version, so the links in the main README always give the newest release.
-- To publish: push a tag, make a GitHub release for it and attach the four files.
+- For GitHub releases, update the app and lockfile versions on `main`. Pushing that same commit to
+  `release/vX.Y.Z` starts the release workflow and **publishes automatically** after the checks pass.
+  GitHub Actions builds on each target platform, tests packaged onboarding and signs Mac apps
+  ad hoc with `codesign`. It checks the four draft downloads against SHA256SUMS before publication.
+  The Linux script above remains available for local cross-builds.
 
 ## The AI relay
 

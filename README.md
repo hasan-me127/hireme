@@ -8,7 +8,7 @@ You answer no questions. HireMe reads your LinkedIn, works out the job you want,
 
 - finds jobs that fit you on bdjobs.com and on three worldwide remote job boards
 - adds the jobs LinkedIn itself picks for you
-- gives every job a fit score from 1 to 10 and says why
+- rates jobs from 1 to 10 and explains the score when AI analysis is available
 - writes a cover letter for any job you pick
 - plans your next 90 days if you are not ready yet
 - shows how to organize your LinkedIn profile, part by part, with text you can paste
@@ -18,7 +18,9 @@ You answer no questions. HireMe reads your LinkedIn, works out the job you want,
 
 No account. No API key. Nothing to pay. You need an Android phone with the LinkedIn app, and its USB cable.
 
-![The jobs page of HireMe](docs/screen-jobs.png)
+The screenshots below show fictional example data.
+
+![Jobs page showing example roles and fit scores](docs/screen-jobs.png)
 
 ## Download
 
@@ -57,19 +59,19 @@ HireMe is not signed with a paid certificate, so Windows and macOS warn you once
 
 1. Press Start.
 2. Plug your Android phone into the computer with its USB cable. HireMe shows how to turn on USB debugging if it is off. Then it opens LinkedIn on the phone and reads three pages by itself: your profile, the jobs you applied to and the jobs LinkedIn picks for you.
-3. HireMe builds your profile and starts searching.
+3. Check your name and role in the preview, then select **Continue** to build your profile and start searching.
 
-![HireMe asks for your phone](docs/screen-linkedin.png)
+![LinkedIn setup screen asking to connect an Android phone](docs/screen-linkedin.png)
 
 After that it keeps a list of jobs with the best fits first, writes letters when you ask, and gives you a plan with tasks to tick off.
 
 When the profile is new, HireMe starts there: what to add, in which order, with text you can paste. Come back when it is filled in and HireMe reads it again.
 
-![The profile guide](docs/screen-guide.png)
+![LinkedIn profile guide with example progress and suggested text](docs/screen-guide.png)
 
-![People and companies to add to your network](docs/screen-network.png)
+![Networking suggestions for finding people from your campus on LinkedIn](docs/screen-network.png)
 
-![The 90-day plan](docs/screen-plan.png)
+![Example 90-day plan with tasks and progress](docs/screen-plan.png)
 
 ## Your data
 
@@ -83,12 +85,12 @@ When the profile is new, HireMe starts there: what to add, in which order, with 
 - You need a LinkedIn profile. Without one HireMe has nothing to read. A new, almost empty profile is fine: HireMe then shows jobs as possibilities, not as a choice you must make, and starts with your profile.
 - HireMe opens when you turn the computer on, so the daily reminder can come. It also says a few short things out loud. Both can be turned off in Settings.
 - For networking HireMe never makes up names. Each button opens LinkedIn's own search for real people or companies.
-- The free AI is shared by everyone. Each computer gets 60 uses a day, and one search uses 3. When the limit is reached it works again the next day. You can also add your own key in Settings.
+- The free AI is shared by everyone. Each computer gets 60 uses a day, and a search uses up to four requests to rank up to 100 new or changed jobs. HireMe reuses scores when the matching information stays the same. When the limit is reached it works again the next day. You can also add your own key in Settings.
 - Job boards: [bdjobs.com](https://bdjobs.com), [Jobicy](https://jobicy.com), [Remotive](https://remotive.com) and [Himalayas](https://himalayas.app). Every job row names its board and opens the board's own page. bdjobs.com has no public API, so HireMe uses the address the bdjobs website itself uses. It can stop working if bdjobs changes it.
 - LinkedIn does not let apps fetch its jobs from the internet. So HireMe reads your job picks from your own phone, and a LinkedIn job row opens a LinkedIn search for that job, not the job itself.
 - HireMe needs an Android phone. It does not work with an iPhone, because Apple does not let a computer read an iPhone's screen. The first time, HireMe downloads Google's small phone tool (about 10 MB).
 - Reading LinkedIn on your phone is automated use of your own account, and LinkedIn's rules do not welcome automation. HireMe reads a few screens, only when you press the button.
-- The Windows and Mac files are built on a Linux computer. If one does not start on yours, please open an issue.
+- If a download does not open, please report the app version, operating system and processor in a GitHub issue. Leave out personal details.
 
 ## For developers
 
