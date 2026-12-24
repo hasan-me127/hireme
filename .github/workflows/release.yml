@@ -23,11 +23,11 @@ jobs:
             target: win
             arch: x64
             asset: HireMe-win-x64.exe
-          - os: macos-15
+          - os: macos-26
             target: mac
             arch: arm64
             asset: HireMe-mac-arm64.zip
-          - os: macos-15-intel
+          - os: macos-26-intel
             target: mac
             arch: x64
             asset: HireMe-mac-x64.zip
